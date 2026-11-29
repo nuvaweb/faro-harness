@@ -164,3 +164,43 @@ test('plan: las nubes bajo adapters/ pasan a su nombre canónico, con sus import
   assert.deepStrictEqual(p.ediciones.map((e) => e.a), ['../leads/adapters/cf/repo.ts']);
   assert.strictEqual(RN.moverRuta('src/leads/adaptadores/cloudflare/repo.ts', p.movimientos), 'src/leads/adapters/cf/repo.ts');
 });
+
+const ARQ_EN = '# Arquitectura\n\n## Hexagonal\n- domain: src/*/domain/\n- application: src/*/application/\n- ports: src/*/ports/\n- adapters: src/*/adapters/\n- shared: src/shared/\n- entrypoints: src/entrypoints/\n';
+
+test('plan: cada contexto al separador de su lenguaje, con sus imports; sin declaración no se toca', () => {
+  const ficheros = fich({
+    'src/lead_scoring/domain/score.ts': 'export const s = 1;',
+    'src/lead_scoring/dominio/old.ts': 'export const o = 1;',
+    'src/billing-rules/domain/rule.py': 'class Rule: pass\n',
+    'src/lead-routing/domain/route.ts': 'export const r = 1;',
+    'src/entrypoints/worker.ts': "import { s } from '../lead_scoring/domain/score.ts';\nimport { r } from '../lead-routing/domain/route.ts';",
+  });
+  const p = RN.planRenombrado(ARQ_EN, ficheros, (rel) => rel === 'src');
+  assert.deepStrictEqual(p.movimientos.map((m) => `${m.de}→${m.a}`), [
+    'src/lead_scoring/dominio→src/lead_scoring/domain',
+    'src/billing-rules→src/billing_rules',
+    'src/lead_scoring→src/lead-scoring',
+  ]);
+  assert.deepStrictEqual(p.ediciones.map((e) => `${e.rel}:${e.a}`), ['src/entrypoints/worker.ts:../lead-scoring/domain/score.ts']);
+  assert.strictEqual(RN.moverRuta('src/lead_scoring/dominio/old.ts', p.movimientos), 'src/lead-scoring/domain/old.ts');
+  const sin = RN.planRenombrado(null, ficheros, (rel) => rel === 'src');
+  assert.deepStrictEqual(sin.movimientos.map((m) => m.de), ['src/lead_scoring/dominio']);
+});
+
+test('--renombrar --aplicar: contexto JS con guion bajo pasa a kebab-case y el gate queda limpio', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-hexsep-'));
+  escribir(dir, 'ARCHITECTURE.md', ARQ_EN);
+  escribir(dir, 'src/lead_scoring/domain/score.ts', 'export const s = 1;\n');
+  escribir(dir, 'src/entrypoints/worker.ts', "import { s } from '../lead_scoring/domain/score.ts';\nexport default s;\n");
+  const git = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'T'); git('config', 'commit.gpgsign', 'false');
+  git('add', '-A'); git('commit', '-q', '-m', 'init');
+  const antes = JSON.parse(run(dir, 'hexagonal', '--json').stdout);
+  assert.ok(JSON.stringify(antes).includes('lead_scoring → lead-scoring'));
+  const r = run(dir, 'hexagonal', '--renombrar', '--aplicar');
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(path.join(dir, 'src/lead-scoring/domain/score.ts')));
+  assert.match(fs.readFileSync(path.join(dir, 'src/entrypoints/worker.ts'), 'utf8'), /'\.\.\/lead-scoring\/domain\/score\.ts'/);
+  const d = run(dir, 'hexagonal', '--json');
+  assert.ok(!d.stdout.includes('contexto con nombre no estándar'), d.stdout);
+});

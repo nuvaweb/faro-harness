@@ -33,7 +33,7 @@ La convención hexagonal partía el código por capa (`src/domain`, `src/adapter
 
 ```
 src/
-  <context>/            sustantivo de negocio, en inglés y kebab-case: billing, leads, identity
+  <context>/            sustantivo de negocio, en inglés; kebab-case en JS/TS (lead-scoring), snake_case en Python (lead_scoring)
     domain/             reglas puras
     application/        casos de uso
     ports/              interfaces por papel: lead-repository, contact-enricher, clock
@@ -75,10 +75,10 @@ Todo en inglés, también las claves (`composition` vale como alias de `entrypoi
 4. Las reglas de capas existentes siguen igual, ahora dentro de cada contexto.
 5. **API pública = `index.*`, `contracts/` y `events/`** (reglas que aportó el usuario): de otro contexto solo se importan sus contratos o se escuchan sus eventos. En el resto de la regla 1, «interior» es cualquier otra ruta.
 6. **Genéricos frente a nicho:** `- generic: identity, messaging, billing` declara los contextos genéricos. Un contexto genérico no puede importar uno que no lo sea. Los de nicho sí usan los genéricos (registran su tool en `conversations` o su fuente en `knowledge`). Sin `generic` declarado, la regla no se aplica.
-7. **Nombre del contexto:** en kebab-case y en inglés (`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`). Si no lo cumple, es una violación.
+7. **Nombre del contexto:** en inglés y con el separador de su lenguaje (decisión del usuario, 2026-11-29): kebab-case en JS/TS (`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`) y snake_case si el contexto tiene Python (`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`), porque un paquete Python con guion no se puede importar. Si no lo cumple, es una violación; si solo falla el separador, `--renombrar` lo corrige (`lead_scoring/` → `lead-scoring/` en JS/TS, y al revés en Python).
 8. **Eventos y contratos: negocio, sin marca** (decisión del usuario: «los eventos también sin marca, a lo que representan… hechos»). La API pública se publica a otros contextos y, a menudo, por un bus (Queues, SQS, EventBridge, Service Bus):
    - ni la ruta ni los nombres exportados de `contracts/` y `events/` llevan producto («evento/contrato con nombre de producto»), ni importan un SDK de nube;
-   - cada fichero de `events/` es un **hecho de negocio en pasado**, en kebab-case (`lead-qualified`, `invoice-paid`; en Python, `lead_qualified.py`). La última palabra acaba en `-ed`/`-en` o es un participio irregular conocido (`paid`, `sent`, `sold`…); `index`, `types`, `schema`, `registry` y `catalog` quedan fuera;
+   - cada fichero de `events/` es un **hecho de negocio en pasado**, con el separador de su lenguaje (`lead-qualified.ts`, `invoice-paid.ts`; en Python, `lead_qualified.py`). La última palabra acaba en `-ed`/`-en` o es un participio irregular conocido (`paid`, `sent`, `sold`…); `index`, `types`, `schema`, `registry` y `catalog` quedan fuera;
    - el bus es un puerto `ports/event-publisher` con su adaptador en `adapters/<tech>/`.
 9. **Nubes con nombre canónico** (decisión del usuario): en `adapters/` cada nube va con un solo nombre: `aws/`, `cf/` (Cloudflare), `google/` y `azure/`. Los alias (`cloudflare/`, `gcp/`, `google-cloud/`, `gcloud/`, `amazon/`, `microsoft-azure/`) son una violación con su renombrado, que `--renombrar` hace solo. El adaptador de una nube se crea **cuando toca** desplegar en ella, no por adelantado; el de memoria (`memory/`) sí desde el principio, para tests y local. Antes de escribir una pieza de un proveedor se piensa dónde va: lo portable por tecnología en `adapters/<tech>/` (un repositorio SQL en `adapters/postgres/`), lo exclusivo de una nube en `adapters/<cloud>/` (D1, KV o Queues en `adapters/cf/`), y la forma de conectarse en el entrypoint de esa nube (Hyperdrive: `entrypoints/worker.ts` pasa `env.HYPERDRIVE.connectionString` al repositorio de `adapters/postgres/`). Un workflow se parte igual: los pasos son casos de uso en `application/`, el proceso se arranca con un puerto de negocio (`ports/lead-processing`) y el encadenamiento va en el adaptador de su nube (Cloudflare Workflows en `adapters/cf/`, Step Functions en `adapters/aws/` con su state machine en `infra/modules/aws/`). Los pasos son idempotentes porque el motor reintenta.
 
