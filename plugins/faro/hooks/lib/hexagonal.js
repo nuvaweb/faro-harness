@@ -257,6 +257,34 @@ function productoEn(rel, productos) {
   for (const seg of rel.split('/')) for (const t of trozos(seg)) if (productos.has(t)) return t;
   return null;
 }
+// El primer nombre exportado que lleva un producto: { nombre, producto, linea } o null.
+function exportaProducto(f, productos) {
+  for (const e of f.exporta || []) for (const t of trozos(e.nombre)) if (productos.has(t)) return { ...e, producto: t };
+  return null;
+}
+
+// La API publica de un contexto: 'contracts' o 'events' si el fichero esta en ella (en src/<context>/
+// con comodin, o en la raiz/src/ de un paquete de contexto), o null.
+function apiPublica(rel, decl, propio) {
+  const r = raizContexto(rel, decl);
+  const resto = r ? rel.slice(r.raiz.length + 1) : (propio ? rel.replace(/^src\//, '') : null);
+  const m = resto && resto.match(/^(contracts|events)\//);
+  return m ? m[1] : null;
+}
+// Un evento es un hecho de negocio ya ocurrido: kebab-case en ingles y la ultima palabra en pasado
+// (lead-qualified, invoice-paid, order-shipped). Participios irregulares habituales, aparte.
+const PASADO_IRREGULAR = new Set(['paid', 'sent', 'sold', 'bought', 'built', 'made', 'won', 'lost', 'held', 'set', 'read', 'done', 'given', 'taken', 'begun', 'written', 'chosen', 'kept', 'left', 'met', 'found', 'spent', 'shut', 'put', 'cut', 'hit', 'quit', 'reset', 'split', 'withdrawn', 'drawn', 'shown', 'known', 'grown', 'thrown', 'broken', 'spoken', 'frozen', 'stolen', 'forgotten', 'got', 'gotten', 'run', 'come', 'become', 'bound', 'dealt', 'led', 'lent', 'meant', 'overridden', 'ridden', 'rewritten', 'undone', 'upheld', 'withheld', 'sought', 'taught', 'thought', 'brought', 'caught', 'fought']);
+const ES_INDICE = /^(index|types?|schemas?|registry|catalog)$/;
+function eventoMalNombrado(rel) {
+  const base = rel.split('/').pop().replace(/\.\w+$/, '');
+  // En Python el modulo va en snake_case (lead_qualified.py): se mide igual.
+  const nombre = /\.py$/.test(rel) ? base.replace(/_/g, '-') : base;
+  if (ES_INDICE.test(nombre)) return null;
+  if (!RE_CONTEXTO.test(nombre)) return 'no es kebab-case en inglés';
+  const ultima = nombre.split('-').pop();
+  if (/(ed|en)$/.test(ultima) || PASADO_IRREGULAR.has(ultima)) return null;
+  return 'no es un hecho en pasado';
+}
 
 // ---------- la comprobacion ----------
 
@@ -305,6 +333,26 @@ function comprobar(decl, ficheros, opciones = {}) {
       }
       continue;
     }
+    const api = apiPublica(f.rel, decl, propio);
+    if (api) {
+      // Contratos y eventos se publican a otros contextos (y por un bus): nombre del negocio, sin marca.
+      const que = api === 'events' ? 'evento' : 'contrato';
+      const arregloApi = api === 'events'
+        ? 'nombra el evento por el hecho de negocio que representa, en pasado (p. ej. lead-qualified, invoice-paid); el bus (Queues, SQS, EventBridge, Service Bus…) es un puerto ports/event-publisher con su adaptador en adapters/<tech>/'
+        : 'nombra el contrato por el concepto de negocio (p. ej. invoice, lead-summary); la forma del producto se traduce en adapters/<tech>/';
+      const p = productoEn(f.rel, productos);
+      if (p) viola(f, 1, `${que} con nombre de producto`, p, arregloApi);
+      const ex = !p && exportaProducto(f, productos);
+      if (ex) viola(f, ex.linea, `${que} con nombre de producto`, `${ex.nombre} (${ex.producto})`, arregloApi);
+      if (api === 'events') {
+        const mal = eventoMalNombrado(f.rel);
+        if (mal) viola(f, 1, `evento ${mal}`, f.rel.split('/').pop(), arregloApi);
+      }
+      for (const imp of f.imports || []) {
+        if (esSdkNube(imp.spec)) viola(f, imp.linea, `${que} usa SDK de nube`, imp.spec, arregloApi);
+      }
+      continue;
+    }
     const c = casar(f.rel, decl);
     if (!c) { sinCapa.push(f.rel); continue; }
     const capa = c.capa;
@@ -312,8 +360,11 @@ function comprobar(decl, ficheros, opciones = {}) {
     if (c.contexto && !vistos.has(c.contexto)) vistos.set(c.contexto, f);
     const pura = PURAS.includes(capa);
     if (NUCLEO.includes(capa)) {
+      const arregloP = (x) => `nómbralo por su papel en el negocio (p. ej. lead-repository, job-queue) y deja «${x}» solo en adapters/${x}/`;
       const p = productoEn(f.rel, productos);
-      if (p) viola(f, 1, `${capa} con nombre de producto`, p, `nómbralo por su papel en el negocio (p. ej. lead-repository, job-queue) y deja «${p}» solo en adapters/${p}/`);
+      if (p) viola(f, 1, `${capa} con nombre de producto`, p, arregloP(p));
+      const ex = !p && exportaProducto(f, productos);
+      if (ex) viola(f, ex.linea, `${capa} con nombre de producto`, `${ex.nombre} (${ex.producto})`, arregloP(ex.producto));
     }
     const arregloES = `define un puerto en ports/, impleméntalo en adapters/<tech>/ e inyéctalo desde entrypoints/ (${capa}/ no toca el mundo)`;
     if (pura) for (const u of f.es || []) viola(f, u.linea, `${capa} hace E/S`, u.uso, arregloES);

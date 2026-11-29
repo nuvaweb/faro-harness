@@ -4527,6 +4527,7 @@ function cmdHexagonal() {
     console.log('hexagonal: no hay ARCHITECTURE.md (repo sin código o sin contrato): nada que comprobar. /faro:code lo crea con la sección «## Hexagonal».');
     return;
   }
+  if (args.includes('--renombrar')) { hexagonalRenombrar(bases, args.includes('--aplicar'), json); return; }
   const resultados = bases.map((b) => hexagonalDe(b));
   if (plan) {
     const planes = resultados.map((r) => ({ app: r.app, tipo: r.tipo, base: r.base, plan: HX.planMigracion(r.ficheros) }));
@@ -4538,6 +4539,39 @@ function cmdHexagonal() {
   if (json) console.log(JSON.stringify(sinFicheros.length === 1 ? sinFicheros[0] : sinFicheros, null, 2));
   else resultados.forEach((r) => HX.pintar(r.app ? hexagonalDonde({ id: r.app, tipo: r.tipo }) : r.base, r.declaracion, r).forEach((l) => console.log(l)));
   if (resultados.some((r) => r.declaracion.declarada && !r.conforme)) process.exit(1);
+}
+
+// harness.js hexagonal --renombrar [--aplicar]: carpetas, imports y declaracion al ingles. Sin
+// --aplicar solo muestra el plan; con el, git mv (diff limpio y reversible). Se niega con el arbol sucio.
+function hexagonalRenombrar(bases, aplicar, json) {
+  const RN = require('./lib/hexagonal-renombrar.js');
+  const fuentes = require('./lib/hexagonal-fuentes.js')({ fs, path, ROOT });
+  const planes = bases.map((b) => {
+    const { arquitectura, ficheros } = fuentes.leerBase(b.base);
+    return { b, plan: RN.planRenombrado(arquitectura, ficheros, fuentes.existe(b.base)) };
+  });
+  if (!aplicar) {
+    if (json) { console.log(JSON.stringify(planes.map(({ b, plan }) => ({ app: b.id, base: b.base || '.', ...plan })), null, 2)); return; }
+    planes.forEach(({ b, plan }, i) => { if (i) console.log(''); RN.pintarRenombrado(hexagonalDonde(b), plan).forEach((l) => console.log(l)); });
+    if (planes.some(({ plan }) => plan.movimientos.length || plan.ediciones.length || plan.arquitectura)) {
+      console.log('\nAplícalo con: harness.js hexagonal --renombrar --aplicar (git mv; revisa el diff y haz commit)');
+    }
+    return;
+  }
+  let fallo = false;
+  for (const { b, plan } of planes) {
+    const donde = hexagonalDonde(b);
+    try {
+      const r = fuentes.aplicarRenombrado(b.base, plan, execFileSync);
+      console.log(`${donde}: ${r.movidas} carpeta(s) movida(s), ${r.lineas} import(s) reescrito(s)${plan.arquitectura ? ', ARCHITECTURE.md al inglés' : ''}`);
+      for (const c of r.configuracion) console.log(`  a mano: ${c} cita todavía las carpetas antiguas`);
+    } catch (e) {
+      fallo = true;
+      console.log(`${donde}: no se renombra — ${e.message}`);
+    }
+  }
+  if (fallo) process.exit(1);
+  console.log('Revisa el diff (git status / git diff -M) y haz commit.');
 }
 
 function cmdContrato() {

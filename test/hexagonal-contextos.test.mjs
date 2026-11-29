@@ -140,3 +140,53 @@ test('hexagonal plana en un paquete de contexto: correcta', () => {
   assert.deepStrictEqual(r.errores, []);
   assert.strictEqual(r.conforme, true);
 });
+
+// ---------- eventos y contratos: hechos de negocio, sin marca ----------
+
+test('eventos: hecho de negocio en pasado y sin marca, en la ruta y en lo exportado', () => {
+  const r = HX.comprobar(DECL(), fich({
+    'src/leads/adapters/zoho/zoho-lead-repository.ts': 'export const r = 1;',
+    'src/leads/adapters/aws/sqs-event-publisher.ts': 'export const p = 1;',
+    'src/leads/events/lead-qualified.ts': "export type LeadQualified = { type: 'lead.qualified' };",
+    'src/leads/events/index.ts': "export * from './lead-qualified.ts';",
+    'src/billing/events/invoice-paid.ts': 'export type InvoicePaid = {};',
+    'src/leads/events/zoho-lead-synced.ts': 'export type X = {};',
+    'src/leads/events/lead-sync.ts': 'export type ZohoLeadPayload = {};',
+    'src/leads/events/LeadCreated.ts': 'export type LeadCreated = {};',
+    'src/leads/events/lead-scored.ts': "import { SQSClient } from '@aws-sdk/client-sqs';",
+    'src/billing/events/order_shipped.py': 'class OrderShipped: pass\n',
+  }));
+  assert.deepStrictEqual(reglas(r).sort(), [
+    'src/leads/events/LeadCreated.ts:evento no es kebab-case en inglés',
+    'src/leads/events/lead-scored.ts:evento usa SDK de nube',
+    'src/leads/events/lead-sync.ts:evento con nombre de producto',
+    'src/leads/events/lead-sync.ts:evento no es un hecho en pasado',
+    'src/leads/events/zoho-lead-synced.ts:evento con nombre de producto',
+  ]);
+  const v = r.violaciones.find((x) => /zoho-lead-synced/.test(x.rel));
+  assert.match(v.arreglo, /hecho de negocio/);
+  assert.match(v.arreglo, /ports\/event-publisher/);
+  assert.match(v.arreglo, /adapters\/<tech>\//);
+});
+
+test('contratos sin marca; el núcleo tampoco exporta nombres de producto', () => {
+  const r = HX.comprobar(DECL(), fich({
+    'src/leads/adapters/zoho/x.ts': 'export const r = 1;',
+    'src/leads/contracts/lead-summary.ts': 'export type LeadSummary = {};',
+    'src/leads/contracts/lead.ts': 'export type ZohoLead = {};',
+    'src/leads/domain/lead.ts': 'export class ZohoLeadMapper {}',
+  }));
+  assert.deepStrictEqual(reglas(r).sort(), [
+    'src/leads/contracts/lead.ts:contrato con nombre de producto',
+    'src/leads/domain/lead.ts:domain con nombre de producto',
+  ]);
+});
+
+test('eventos de un paquete de contexto (src/events/ o events/)', () => {
+  const d = HX.leerDeclaracion('## Hexagonal\n- domain: src/domain/\n- adapters: src/adapters/\n');
+  const r = HX.comprobar(d, fich({
+    'src/events/invoice-paid.ts': 'export type InvoicePaid = {};',
+    'src/events/send-invoice.ts': 'export type SendInvoice = {};',
+  }), { contextoPropio: 'billing' });
+  assert.deepStrictEqual(reglas(r), ['src/events/send-invoice.ts:evento no es un hecho en pasado']);
+});
