@@ -148,3 +148,19 @@ test('--renombrar --aplicar se niega con el árbol sucio', () => {
   assert.match(r.stdout + r.stderr, /sin commit/);
   assert.ok(fs.existsSync(path.join(dir, 'src/compartido/money.ts')));
 });
+
+test('plan: las nubes bajo adapters/ pasan a su nombre canónico, con sus imports', () => {
+  const p = RN.planRenombrado(null, fich({
+    'src/leads/adaptadores/cloudflare/repo.ts': 'export const r = 1;',
+    'src/leads/adapters/gcp/repo.ts': 'export const r = 1;',
+    'src/entrypoints/worker.ts': "import { r } from '../leads/adaptadores/cloudflare/repo.ts';",
+    'src/leads/domain/cloudflare.ts': 'export const c = 1;',
+  }), (rel) => rel === 'src');
+  assert.deepStrictEqual(p.movimientos.map((m) => `${m.de}→${m.a}`), [
+    'src/leads/adaptadores/cloudflare→src/leads/adaptadores/cf',
+    'src/leads/adapters/gcp→src/leads/adapters/google',
+    'src/leads/adaptadores→src/leads/adapters',
+  ]);
+  assert.deepStrictEqual(p.ediciones.map((e) => e.a), ['../leads/adapters/cf/repo.ts']);
+  assert.strictEqual(RN.moverRuta('src/leads/adaptadores/cloudflare/repo.ts', p.movimientos), 'src/leads/adapters/cf/repo.ts');
+});

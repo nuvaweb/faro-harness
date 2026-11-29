@@ -67,7 +67,15 @@ const CARPETA_ES = {
   entradas: 'entrypoints', composicion: 'entrypoints',
 };
 // Nombres de producto que siempre lo son; los demas los dice el propio repo en adapters/<tech>/.
-const NUBES = ['cloudflare', 'aws', 'azure', 'gcp', 'google-cloud'];
+// Cada nube, con un solo nombre de carpeta en adapters/ (decision del usuario): aws/, cf/, google/, azure/.
+// Los alias son una violacion con su renombrado (harness.js hexagonal --renombrar).
+const NUBE_CANONICA = {
+  aws: 'aws', amazon: 'aws', 'amazon-web-services': 'aws',
+  cf: 'cf', cloudflare: 'cf',
+  google: 'google', gcp: 'google', 'google-cloud': 'google', gcloud: 'google',
+  azure: 'azure', 'microsoft-azure': 'azure',
+};
+const NUBES = Object.keys(NUBE_CANONICA);
 // Tecnologias de adaptador que no son un producto (dobles de test, local).
 const TECH_NEUTRA = new Set(['memory', 'in-memory', 'local', 'node', 'fake', 'stub', 'mock', 'test']);
 const RE_CONTEXTO = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
@@ -313,6 +321,7 @@ function comprobar(decl, ficheros, opciones = {}) {
   }
   const productos = productosDe(decl, ficheros);
   const vistos = new Map();
+  const nubesVistas = new Set();
   const fronteraAjena = (f, linea, ctxO, ctxD, resto, spec, publico) => {
     if (!publico.test(resto)) {
       viola(f, linea, `${ctxO || 'app'} → interior de ${ctxD}`, spec,
@@ -355,6 +364,17 @@ function comprobar(decl, ficheros, opciones = {}) {
     }
     const c = casar(f.rel, decl);
     if (!c) { sinCapa.push(f.rel); continue; }
+    if (c.capa === 'adapters') {
+      const resto = f.rel.slice(c.prefijo.length + 1);
+      const tech = resto.includes('/') ? resto.split('/')[0] : null;
+      const canon = tech && NUBE_CANONICA[tech.toLowerCase()];
+      const carpeta = tech && `${c.prefijo}/${tech}`;
+      if (canon && canon !== tech && !nubesVistas.has(carpeta)) {
+        nubesVistas.add(carpeta);
+        viola(f, 1, 'nube con nombre no estándar', `${carpeta}/ → ${c.prefijo}/${canon}/`,
+          'cada nube va en adapters/aws/, adapters/cf/, adapters/google/ o adapters/azure/: renómbrala con harness.js hexagonal --renombrar --aplicar');
+      }
+    }
     const capa = c.capa;
     const ctxO = c.contexto || propio;
     if (c.contexto && !vistos.has(c.contexto)) vistos.set(c.contexto, f);
@@ -483,5 +503,5 @@ function pintarPlan(donde, plan) {
 
 module.exports = {
   leerDeclaracion, comprobar, planMigracion, pintar, pintarPlan, capaDe, contextoDe, raizContexto, rutaEnIngles,
-  esComposicionPura, CAPAS, CARPETA_ES, CLAVES_ES, SDK_NUBE, esSdkNube,
+  esComposicionPura, CAPAS, CARPETA_ES, CLAVES_ES, NUBE_CANONICA, SDK_NUBE, esSdkNube,
 };

@@ -190,3 +190,28 @@ test('eventos de un paquete de contexto (src/events/ o events/)', () => {
   }), { contextoPropio: 'billing' });
   assert.deepStrictEqual(reglas(r), ['src/events/send-invoice.ts:evento no es un hecho en pasado']);
 });
+
+// ---------- nubes con nombre canónico: aws/, cf/, google/, azure/ ----------
+
+test('adapters/<cloud>/ con alias: violación con su nombre canónico, una vez por carpeta', () => {
+  const r = HX.comprobar(DECL(), fich({
+    'src/leads/adapters/cloudflare/d1-lead-repository.ts': 'export const a = 1;',
+    'src/leads/adapters/cloudflare/queue-event-publisher.ts': 'export const a = 1;',
+    'src/leads/adapters/gcp/firestore.ts': 'export const a = 1;',
+    'src/leads/adapters/cf/x.ts': 'export const a = 1;',
+    'src/leads/adapters/aws/y.ts': 'export const a = 1;',
+    'src/leads/adapters/azure/z.ts': 'export const a = 1;',
+    'src/leads/adapters/google/w.ts': 'export const a = 1;',
+  }));
+  assert.deepStrictEqual(r.violaciones.map((v) => `${v.regla}:${v.detalle}`).sort(), [
+    'nube con nombre no estándar:src/leads/adapters/cloudflare/ → src/leads/adapters/cf/',
+    'nube con nombre no estándar:src/leads/adapters/gcp/ → src/leads/adapters/google/',
+  ]);
+  assert.match(r.violaciones[0].arreglo, /--renombrar/);
+  assert.strictEqual(HX.NUBE_CANONICA.cloudflare, 'cf');
+});
+
+test('el núcleo no puede nombrar una nube, tampoco con su nombre canónico', () => {
+  const r = HX.comprobar(DECL(), fich({ 'src/leads/ports/cf-queue.ts': 'export interface Q {}', 'src/leads/domain/google-lead.ts': 'export const l = 1;' }));
+  assert.deepStrictEqual(reglas(r).sort(), ['src/leads/domain/google-lead.ts:domain con nombre de producto', 'src/leads/ports/cf-queue.ts:ports con nombre de producto']);
+});

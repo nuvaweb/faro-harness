@@ -13,7 +13,7 @@
 ## Restricciones globales
 
 - Carpetas de capa en inglés: `domain`, `application`, `ports`, `adapters`, `shared`, `entrypoints`. En español (`dominio`, `aplicacion`, `aplicación`, `puertos`, `adaptadores`, `compartido`, `entradas`, `composicion`, `composición`) es un error de declaración.
-- Nubes que siempre son producto: `cloudflare`, `aws`, `azure`, `gcp`, `google-cloud`.
+- Nubes que siempre son producto, con nombre canónico en `adapters/`: `aws`, `cf`, `google`, `azure` (alias `cloudflare`, `gcp`, `google-cloud`, `gcloud`, `amazon`, `microsoft-azure` → violación con su renombrado).
 - Tecnologías de adaptador que no son producto: `memory`, `in-memory`, `local`, `node`, `fake`, `stub`, `mock`, `test`.
 - Nombre de contexto: `^[a-z][a-z0-9]*(-[a-z0-9]+)*$`.
 - API pública de un contexto: `index.*`, `contracts/**`, `events/**`.
@@ -90,6 +90,7 @@
 - `opciones.paquetesContexto: { '<nombre npm>': '<contexto>' }`: los paquetes con `## Hexagonal` declarada. `opciones.genericos`: la unión de los `generic` de todas las bases. El contexto de un paquete es su carpeta.
 - En `comprobar`, un import con el nombre de un paquete de contexto (o que empieza por ese nombre seguido de `/`) es «interno de otro contexto»: se permite el nombre a secas o seguido de `/contracts` o `/events`; otra ruta profunda es una violación de frontera, y se aplica la regla de genéricos. No cuenta como paquete externo.
 - Un paquete de contexto cuyo `name` no acaba en `/<carpeta>` (ni es igual a ella): error de declaración «el paquete debe llamarse @<scope>/<carpeta>».
+- App de composición: si la declaración no tiene ninguna capa, pero sí `entrypoints`, el error «no declara dominio» y el de «sin bounded contexts» no aplican (`comprobar` devuelve `composicionPura: true`). Sus imports de paquetes de contexto permiten la raíz, `contracts`, `events` y `adapters/…`; `domain`, `application` y `ports` profundos son una violación «app → interior de <ctx>». El nombre de la app debe cumplir el patrón kebab-case y no ser un producto (las nubes).
 - `hexagonalEnValidate`: avisa (warn) si `!contextos` en una base que no es un paquete de contexto. Cambia «declaración incompleta» por «declaración con errores».
 
 - [ ] Tests: el monorepo con `packages/billing` (`@acme/billing`, con hexagonal) y `packages/leads` (`@acme/leads`): `leads/src/application/x.ts` que importa `@acme/billing/src/domain/x` → violación; `@acme/billing/contracts` → conforme; `packages/ui` sin contrato no aparece; `packages/billing` con `name: "@acme/facturas"` → error de declaración. El comando es `harness.js hexagonal --json`.

@@ -17,7 +17,7 @@ La convención hexagonal partía el código por capa (`src/domain`, `src/adapter
 
 ## No objetivos y antiobjetivos
 
-- No romper los repos que declaran una hexagonal plana en inglés (`src/domain/`): siguen validando igual. Se les avisa y se les propone la migración a contextos.
+- ~~No romper los repos con hexagonal plana~~ — revisado por el usuario: la hexagonal plana **bloquea** (ver «Sin contextos declarados»). Lo que no se rompe es el camino: `--plan` propone los contextos y `--renombrar` hace lo mecánico.
 - FARO no mantiene una lista de productos. Producto es lo que el propio repo nombra en `adapters/<tech>/`, más las nubes que ya reconoce (`SDK_NUBE`).
 - Antiobjetivo: contextos nombrados por capa técnica (`api/`, `db/`, `utils/`) o por producto (`zoho/`).
 
@@ -37,8 +37,10 @@ src/
     domain/             reglas puras
     application/        casos de uso
     ports/              interfaces por papel: lead-repository, contact-enricher, clock
-    adapters/<tech>/    único sitio con nombres de producto: cloudflare/, zoho/, memory/
-    index.*             API pública del contexto: lo único que otro contexto puede importar
+    adapters/<tech>/    único sitio con nombres de producto: cf/, aws/, zoho/, memory/
+    contracts/          API pública: tipos que otros contextos pueden importar
+    events/             API pública: hechos de negocio en pasado (lead-qualified, invoice-paid)
+    index.*             API pública: lo que el contexto exporta
   shared/               kernel compartido: solo tipos y reglas puras
   entrypoints/          composición (worker.ts, lambda.ts, server.ts)
 ```
@@ -57,26 +59,40 @@ Las rutas admiten `*` como segmento, que marca el contexto:
 - adapters: src/*/adapters/
 - shared: src/shared/
 - entrypoints: src/entrypoints/
+- generic:
 - allowed:
 ```
 
-`shared` cuenta como dominio puro.
+Todo en inglés, también las claves (`composition` vale como alias de `entrypoints`). Una clave en español (`dominio`, `permitidos`…) es un error de declaración con su nombre en inglés.
+
+`shared` cuenta como dominio puro y no importa ninguna otra capa.
 
 ### Reglas (bloquean siempre que haya violación)
 
 1. **Frontera de contexto:** si hay contextos declarados (`*`), un fichero de un contexto solo puede importar de otro contexto su `index.*` (o la raíz del contexto, que resuelve a él). Lo demás es una violación «`<ctx>` → interior de `<otro>`».
-2. **Nombres de producto en el núcleo:** ningún segmento de ruta (carpeta o nombre base de fichero) bajo `domain`, `application`, `ports` o `shared` puede ser un producto. Producto: cada `<tech>` que aparece en `adapters/<tech>/` en el repo, más las nubes conocidas (cloudflare, aws, azure, gcp, google-cloud). Vale también para el nombre del contexto. Se aplica con o sin contextos.
-3. **Todo en inglés (decisión del usuario):** las carpetas de capa declaradas deben llamarse `domain`, `application`, `ports`, `adapters`, `shared` y `entrypoints`. Una declaración que use carpetas en español (`dominio/`, `aplicacion/`, `puertos/`, `adaptadores/`, `compartido/`, `entradas/`) es un error de declaración que bloquea, con el renombrado exacto como arreglo. Las claves de la declaración en español se siguen leyendo; lo que se exige son las carpetas.
+2. **Nombres de producto en el núcleo:** ningún segmento de ruta (carpeta o nombre base de fichero) bajo `domain`, `application`, `ports` o `shared` puede ser un producto. Producto: cada `<tech>` que aparece en `adapters/<tech>/` en el repo, más las nubes conocidas. Vale también para el nombre del contexto y para los **nombres exportados** del núcleo (`export class ZohoLeadMapper` en `domain/` es violación). Lo declarado en `allowed` deja de contar como producto (escape para un `<tech>` que es palabra común, como `email`).
+3. **Todo en inglés (decisión del usuario):** las carpetas de capa declaradas deben llamarse `domain`, `application`, `ports`, `adapters`, `shared` y `entrypoints`. Una declaración que use carpetas en español (`dominio/`, `aplicacion/`, `puertos/`, `adaptadores/`, `compartido/`, `entradas/`) es un error de declaración que bloquea, con el renombrado exacto como arreglo. Las claves en español también son error (revisado por el usuario: «todo en inglés, también shared, domain y ports»).
 4. Las reglas de capas existentes siguen igual, ahora dentro de cada contexto.
 5. **API pública = `index.*`, `contracts/` y `events/`** (reglas que aportó el usuario): de otro contexto solo se importan sus contratos o se escuchan sus eventos. En el resto de la regla 1, «interior» es cualquier otra ruta.
 6. **Genéricos frente a nicho:** `- generic: identity, messaging, billing` declara los contextos genéricos. Un contexto genérico no puede importar uno que no lo sea. Los de nicho sí usan los genéricos (registran su tool en `conversations` o su fuente en `knowledge`). Sin `generic` declarado, la regla no se aplica.
 7. **Nombre del contexto:** en kebab-case y en inglés (`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`). Si no lo cumple, es una violación.
+8. **Eventos y contratos: negocio, sin marca** (decisión del usuario: «los eventos también sin marca, a lo que representan… hechos»). La API pública se publica a otros contextos y, a menudo, por un bus (Queues, SQS, EventBridge, Service Bus):
+   - ni la ruta ni los nombres exportados de `contracts/` y `events/` llevan producto («evento/contrato con nombre de producto»), ni importan un SDK de nube;
+   - cada fichero de `events/` es un **hecho de negocio en pasado**, en kebab-case (`lead-qualified`, `invoice-paid`; en Python, `lead_qualified.py`). La última palabra acaba en `-ed`/`-en` o es un participio irregular conocido (`paid`, `sent`, `sold`…); `index`, `types`, `schema`, `registry` y `catalog` quedan fuera;
+   - el bus es un puerto `ports/event-publisher` con su adaptador en `adapters/<tech>/`.
+9. **Nubes con nombre canónico** (decisión del usuario): en `adapters/` cada nube va con un solo nombre: `aws/`, `cf/` (Cloudflare), `google/` y `azure/`. Los alias (`cloudflare/`, `gcp/`, `google-cloud/`, `gcloud/`, `amazon/`, `microsoft-azure/`) son una violación con su renombrado, que `--renombrar` hace solo. El adaptador de una nube se crea **cuando toca** desplegar en ella, no por adelantado; el de memoria (`memory/`) sí desde el principio, para tests y local. Antes de escribir una pieza de un proveedor se piensa dónde va: lo portable por tecnología en `adapters/<tech>/` (un repositorio SQL en `adapters/postgres/`), lo exclusivo de una nube en `adapters/<cloud>/` (D1, KV o Queues en `adapters/cf/`), y la forma de conectarse en el entrypoint de esa nube (Hyperdrive: `entrypoints/worker.ts` pasa `env.HYPERDRIVE.connectionString` al repositorio de `adapters/postgres/`).
 
 ### Monorepo: contexto = paquete
 
 - Cada contexto es un paquete `packages/<context>/` con su `ARCHITECTURE.md` y su `## Hexagonal` (`src/domain/`…). El paquete se llama `@<scope>/<context>`: el nombre del paquete debe acabar en el nombre de su carpeta, o es una violación.
 - `harness.js hexagonal` y `validate` miden también los paquetes con `ARCHITECTURE.md`, no solo las apps.
 - Entre paquetes de contexto vale `@<scope>/<otro>` y `@<scope>/<otro>/contracts|events…`; una ruta profunda distinta es una violación de frontera. Estos imports no cuentan como «paquete externo» en el núcleo. Rige también la regla 6, con la unión de los `generic` de todos los contratos.
+- **Apps = composición** (`apps/<name>`):
+  - Se nombran por lo que exponen (`api`, `web`, `backoffice`, `jobs`), en kebab-case y nunca por producto.
+  - Una app sirve a varias nubes con varios entrypoints (`src/entrypoints/worker.ts`, `lambda.ts`): pasar de nube es añadir un fichero, no otra app.
+  - Si su `## Hexagonal` declara solo `entrypoints`, es una **app de composición**: no hace falta `domain` y no lleva lógica de negocio.
+  - Puede importar de un paquete de contexto `@<scope>/<ctx>`, `/contracts`, `/events` y `/adapters/…` (cablear adaptadores es su trabajo), pero nunca su `domain/` ni su `application/`.
+  - Una app con dominio propio (monorepo sin paquetes de contexto) declara `src/*/domain/…` y sigue las reglas de cualquier repo.
 - Un paquete sin `## Hexagonal` no es un contexto: solo para piezas técnicas compartidas (ui, config, session). No se le exige nada.
 - Fuera de alcance: el acceso al esquema de base de datos de otro contexto. No se puede deducir de forma agnóstica; lo vigila `revisor-code`.
 
@@ -89,18 +105,18 @@ Las rutas admiten `*` como segmento, que marca el contexto:
 Decisión del usuario: el harness actualiza los nombres él mismo.
 
 - Por defecto enseña el plan y no toca nada. Con `--aplicar`, lo ejecuta.
-- **Mecánico, y por eso automático:** las carpetas de capa en español pasan a su nombre en inglés (`dominio/` → `domain/`, `aplicacion/` → `application/`, `puertos/` → `ports/`, `adaptadores/` → `adapters/`, `compartido/` → `shared/`, `entradas/` y `composicion/` → `entrypoints/`) con `git mv`. Se reescriben los imports que apuntan a esas carpetas (los relativos en JS/TS, y los relativos y absolutos con puntos en Python) y las rutas de la sección `## Hexagonal`.
+- **Mecánico, y por eso automático:** las carpetas de capa en español pasan a su nombre en inglés (`dominio/` → `domain/`, `aplicacion/` → `application/`, `puertos/` → `ports/`, `adaptadores/` → `adapters/`, `compartido/` → `shared/`, `entradas/` y `composicion/` → `entrypoints/`), y las de nube bajo `adapters/` a su nombre canónico (`cloudflare/` → `cf/`, `gcp/` → `google/`…), con `git mv`. Se reescriben los imports que apuntan a esas carpetas (los relativos en JS/TS, y los relativos y absolutos con puntos en Python) y las rutas de la sección `## Hexagonal`.
 - **Seguridad:**
   - Si el destino ya existe, ese movimiento no se hace y se dice por qué.
   - Si el árbol de trabajo tiene cambios sin commitear, se niega a aplicar.
   - Solo toca la línea exacta de cada import.
-  - Los alias (`@/`, `~/`, `#`) y `tsconfig paths` no se reescriben: se listan para cambiarlos a mano.
+  - Los imports con alias de raíz (`@/`, `~/`, `#/`) se reescriben como los relativos; la configuración (`tsconfig paths`, `package.json exports`, wrangler, CI) no se toca: al aplicar se listan los ficheros `json|jsonc|toml|yaml` que aún citan las carpetas antiguas.
 - **No automático:** partir un código plano en contextos (decidir qué fichero es de qué contexto es una decisión de negocio). Para eso está `--plan`.
 - El cálculo es puro, en `lib/hexagonal-renombrar.js`; el adaptador que mueve y escribe vive en `lib/hexagonal-fuentes.js`.
 
 ### Portabilidad entre nubes
 
-Con esta estructura, la nube solo vive en `adapters/<tech>/`, `entrypoints/` e `infra/`, y el gate impide que su SDK o su nombre entren en el núcleo. Cambiar de nube es añadir adaptadores, un entrypoint y su infra. Condición: que los puertos se definan por lo que hace el negocio y no por la API de un proveedor. La migración de datos y las garantías propias de cada nube (consistencia, límites) quedan fuera.
+Con esta estructura, la nube solo vive en `adapters/<cloud>/` (`aws/`, `cf/`, `google/`, `azure/`), su entrypoint en `entrypoints/` y su `infra/modules/<cloud>/`, y el gate impide que su SDK o su nombre entren en el núcleo. Cambiar de nube es añadir adaptadores, un entrypoint y su infra. Condición: que los puertos se definan por lo que hace el negocio y no por la API de un proveedor. La migración de datos y las garantías propias de cada nube (consistencia, límites) quedan fuera.
 
 Ejemplo, de Cloudflare a AWS:
 
@@ -110,7 +126,7 @@ src/leads/
   application/enrich-lead.ts      sin cambios
   ports/lead-repository.ts        save(lead), byId(id): sin cambios
   ports/job-queue.ts              enqueue(job): sin cambios
-  adapters/cloudflare/            d1-lead-repository.ts, queue-job-queue.ts (ya existían)
+  adapters/cf/                    d1-lead-repository.ts, queue-job-queue.ts (ya existían)
   adapters/aws/                   dynamo-lead-repository.ts, sqs-job-queue.ts (SE AÑADEN)
   adapters/lusha/                 API de terceros, vale en las dos nubes
   adapters/memory/                tests y desarrollo local

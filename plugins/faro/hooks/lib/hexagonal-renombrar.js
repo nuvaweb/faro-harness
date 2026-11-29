@@ -5,21 +5,34 @@
 //
 //   carpetas  dominio/ aplicacion/ puertos/ adaptadores/ compartido/ entradas/ composicion/
 //             → domain/ application/ ports/ adapters/ shared/ entrypoints/
+//   nubes     adapters/cloudflare/ adapters/gcp/ … → adapters/cf/ adapters/google/ (nombre canonico)
 //   imports   los que apuntan a esas carpetas (relativos, alias de raiz y rutas absolutas del repo)
 //   contrato  las claves y rutas de la seccion '## Hexagonal' de ARCHITECTURE.md
 'use strict';
 
-const { CARPETA_ES, CLAVES_ES, rutaEnIngles } = require('./hexagonal.js');
+const { CARPETA_ES, CLAVES_ES, NUBE_CANONICA, rutaEnIngles } = require('./hexagonal.js');
 
 const sinAcentos = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 const enIngles = (seg) => CARPETA_ES[sinAcentos(String(seg).toLowerCase())] || null;
+const ADAPTERS = new Set(['adapters', 'adaptadores']);
+// Los segmentos de una ruta en su nombre estandar: capas al ingles y, justo bajo adapters/, cada nube a
+// su nombre canonico (cloudflare/ → cf/, gcp/ → google/). Cada segmento se mira con su padre ORIGINAL.
+function traducir(segs) {
+  return segs.map((seg, i) => {
+    const en = enIngles(seg);
+    if (en) return en;
+    const canon = i > 0 && ADAPTERS.has(sinAcentos(String(segs[i - 1]).toLowerCase())) && NUBE_CANONICA[String(seg).toLowerCase()];
+    return canon && canon !== seg ? canon : seg;
+  });
+}
 
 // Un rel de fichero tras los movimientos ({ de } escrito con sus padres originales): cada carpeta
 // movida cambia a su nombre en ingles.
 function moverRuta(rel, movs) {
   const movidas = new Set(movs.map((m) => m.de));
   const segs = rel.split('/');
-  return segs.map((seg, i) => (i < segs.length - 1 && movidas.has(segs.slice(0, i + 1).join('/')) ? enIngles(seg) : seg)).join('/');
+  const tr = traducir(segs);
+  return segs.map((seg, i) => (i < segs.length - 1 && movidas.has(segs.slice(0, i + 1).join('/')) ? tr[i] : seg)).join('/');
 }
 
 // El especificador de un import con sus segmentos en espanol traducidos, o null si no cambia o no es
@@ -30,13 +43,9 @@ function specEnIngles(spec, lenguaje, existe) {
   const relativo = s.startsWith('.') || s.startsWith('/') || /^[@~#]\//.test(s);
   const primero = s.split(sep)[0];
   if (!relativo && !(primero && existe(primero))) return null;
-  let cambia = false;
-  const partes = s.split(sep).map((seg) => {
-    const en = enIngles(seg);
-    if (en) { cambia = true; return en; }
-    return seg;
-  });
-  return cambia ? partes.join(sep) : null;
+  const segs = s.split(sep);
+  const partes = traducir(segs);
+  return partes.some((x, i) => x !== segs[i]) ? partes.join(sep) : null;
 }
 
 // La seccion '## Hexagonal' con claves y rutas en ingles. Devuelve el texto nuevo o null si no cambia.
@@ -75,13 +84,14 @@ function planRenombrado(arquitectura, ficheros, existe = () => false) {
   const carpetas = new Set();
   for (const f of ficheros) {
     const segs = f.rel.split('/').slice(0, -1);
-    segs.forEach((seg, i) => { if (enIngles(seg)) carpetas.add(segs.slice(0, i + 1).join('/')); });
+    const tr = traducir(segs);
+    segs.forEach((seg, i) => { if (tr[i] !== seg) carpetas.add(segs.slice(0, i + 1).join('/')); });
   }
   const movimientos = [];
   const omitidos = [];
   for (const de of [...carpetas].sort((a, b) => b.split('/').length - a.split('/').length || a.localeCompare(b))) {
     const segs = de.split('/');
-    const a = segs.slice(0, -1).concat(enIngles(segs[segs.length - 1])).join('/');
+    const a = segs.slice(0, -1).concat(traducir(segs)[segs.length - 1]).join('/');
     // Dos carpetas espanolas que van al mismo destino (entradas/ y composicion/) o un destino que ya existe.
     if (existe(a) || movimientos.some((m) => m.a === a)) omitidos.push({ de, a, motivo: `${a} ya existe: fusiona a mano` });
     else movimientos.push({ de, a });

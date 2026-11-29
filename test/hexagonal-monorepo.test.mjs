@@ -67,7 +67,7 @@ test('app de composición: sin domain; cablea adapters de un paquete pero no ent
   const r = HX.comprobar(d, fich({
     'src/entrypoints/worker.ts': [
       "import { createBilling } from '@mono/billing';",
-      "import { D1InvoiceRepository } from '@mono/billing/adapters/cloudflare';",
+      "import { D1InvoiceRepository } from '@mono/billing/adapters/cf';",
       "import { Invoice } from '@mono/billing/domain/invoice';",
     ].join('\n'),
   }), { paquetesContexto: PAQUETES });
@@ -89,11 +89,11 @@ function monorepo({ billingNombre = '@mono/billing' } = {}) {
   escribir(dir, '.faro.json', JSON.stringify({ teams: ['desarrollo'], monorepo: { apps: { api: { rol: 'API' } } } }));
   escribir(dir, 'apps/api/package.json', JSON.stringify({ name: 'mono-api', version: '1.0.0' }));
   escribir(dir, 'apps/api/ARCHITECTURE.md', APP);
-  escribir(dir, 'apps/api/src/entrypoints/worker.ts', "import { createBilling } from '@mono/billing';\nimport { D1 } from '@mono/billing/adapters/cloudflare';\n");
+  escribir(dir, 'apps/api/src/entrypoints/worker.ts', "import { createBilling } from '@mono/billing';\nimport { D1 } from '@mono/billing/adapters/cf';\n");
   escribir(dir, 'packages/billing/package.json', JSON.stringify({ name: billingNombre, version: '0.1.0' }));
   escribir(dir, 'packages/billing/ARCHITECTURE.md', PAQUETE('- generic: billing\n'));
   escribir(dir, 'packages/billing/src/domain/invoice.ts', 'export type Invoice = { id: string };\n');
-  escribir(dir, 'packages/billing/src/adapters/cloudflare/d1.ts', "import type { Invoice } from '../../domain/invoice.ts';\nexport const D1 = 1;\n");
+  escribir(dir, 'packages/billing/src/adapters/cf/d1.ts', "import type { Invoice } from '../../domain/invoice.ts';\nexport const D1 = 1;\n");
   escribir(dir, 'packages/leads/package.json', JSON.stringify({ name: '@mono/leads', version: '0.1.0' }));
   escribir(dir, 'packages/leads/ARCHITECTURE.md', PAQUETE());
   escribir(dir, 'packages/leads/src/application/enrich.ts', "import { Invoice } from '@mono/billing/src/domain/invoice.ts';\n");

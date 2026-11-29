@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## 3.6.0 — 2026-11-29
+
+### Cambiado (ruptura: el gate bloquea más)
+- **Hexagonal por bounded context**: primero el contexto de negocio y, dentro, las capas (`src/<context>/{domain,application,ports,adapters/<tech>,contracts,events,index}`, más `src/shared/` y `src/entrypoints/`). En la declaración, `*` es el contexto. Una hexagonal plana sin contextos **bloquea**, salvo dentro de un paquete de contexto del monorepo
+- **Todo en inglés y kebab-case**: las carpetas y las claves de `## Hexagonal` en español (`dominio`, `puertos`, `adaptadores`, `compartido`…) son un error bloqueante
+- **Nubes con nombre canónico** en `adapters/`: `aws/`, `cf/` (Cloudflare), `google/` y `azure/`. Los alias (`cloudflare/`, `gcp/`, `google-cloud/`…) son una violación. El adaptador de una nube se crea cuando toca desplegar en ella
+- **Eventos y contratos sin marca**: `events/` y `contracts/` se nombran como hechos de negocio en pasado (`lead-qualified`) y no llevan producto ni SDK de nube; el bus es `ports/event-publisher`
+
+### Añadido
+- **Frontera de contexto**: un contexto solo importa de otro su `index`, `contracts/` o `events/`. Contextos `generic` que no dependen de los de nicho
+- **Monorepo**: `packages/<context>` es un paquete de contexto (`@<scope>/<context>`); los paquetes sin `## Hexagonal` son piezas técnicas (ui, config…) y no se juzgan; las apps son composición y pueden cablear los `adapters/` de los paquetes, nunca su `domain/`
+- **`harness.js hexagonal --renombrar [--aplicar]`**: plan de renombrado al inglés y a las nubes canónicas; con `--aplicar` hace `git mv`, reescribe los imports (JS/TS y Python) y la sección `## Hexagonal`, y lista la configuración que aún cita rutas antiguas. Se niega con el árbol sucio o si un destino ya existe
+- Skill `code`, `desplegar` y los revisores actualizados, con una guía de dónde va cada pieza de proveedor (ej.: Hyperdrive se cablea en el entrypoint; el repositorio sigue en `adapters/postgres/`)
+
 ## 3.5.3 — 2026-11-28
 
 ### Corregido
