@@ -4389,31 +4389,66 @@ async function avisarDesajusteConLaForja(gh) {
 // que es justo lo contrario de lo que se busca.
 // ---------- Hexagonal (#280): las dependencias reales contra las capas que declara ARCHITECTURE.md ----------
 // CABLEADO: el dominio (lib/hexagonal.js) recibe textos; el adaptador de disco (lib/hexagonal-fuentes.js)
-// los lee de cada base. En un monorepo cada app se mide con SU contrato (apps/<x>/ARCHITECTURE.md).
+// los lee de cada base. En un monorepo cada app y cada paquete se miden con SU contrato
+// (apps/<x>/ARCHITECTURE.md, packages/<context>/ARCHITECTURE.md). Un paquete con '## Hexagonal' es un
+// bounded context (@<scope>/<context>); uno sin ella es una pieza tecnica (ui, config) y no se le exige nada.
 function hexagonalBases() {
   if (require('./lib/apps.js').esMonorepo(ROOT)) {
     return require('./lib/apps.js').apps(ROOT, { schema: faroSchema() })
-      .filter((a) => a.existe && a.tipo === 'app' && a.contrato).map((a) => ({ id: a.id, base: a.ruta }));
+      .filter((a) => a.existe && (a.tipo === 'app' || a.tipo === 'paquete') && a.contrato)
+      .map((a) => ({ id: a.id, base: a.ruta, tipo: a.tipo, paquete: a.paquete }));
   }
-  return fs.existsSync(path.join(ROOT, 'ARCHITECTURE.md')) ? [{ id: null, base: '' }] : [];
+  return fs.existsSync(path.join(ROOT, 'ARCHITECTURE.md')) ? [{ id: null, base: '', tipo: 'repo' }] : [];
+}
+// Los paquetes de contexto del monorepo ({ npm: contexto }) y la union de sus 'generic'. null si no es monorepo.
+let hexagonalMonoCache;
+function hexagonalMonorepo() {
+  if (hexagonalMonoCache !== undefined) return hexagonalMonoCache;
+  hexagonalMonoCache = null;
+  if (!require('./lib/apps.js').esMonorepo(ROOT)) return null;
+  const HX = require('./lib/hexagonal.js');
+  const mono = { paquetes: {}, generic: [] };
+  for (const b of hexagonalBases().filter((x) => x.tipo === 'paquete')) {
+    let texto = '';
+    try { texto = fs.readFileSync(path.join(ROOT, b.base, 'ARCHITECTURE.md'), 'utf8'); } catch { continue; }
+    const d = HX.leerDeclaracion(texto);
+    if (!d.declarada) continue;
+    if (b.paquete) mono.paquetes[b.paquete] = b.base.split('/').pop();
+    mono.generic.push(...d.generic);
+  }
+  hexagonalMonoCache = mono;
+  return mono;
 }
 function hexagonalDe(b) {
   const HX = require('./lib/hexagonal.js');
   const { arquitectura, ficheros } = require('./lib/hexagonal-fuentes.js')({ fs, path, ROOT }).leerBase(b.base);
   const declaracion = HX.leerDeclaracion(arquitectura);
-  const res = HX.comprobar(declaracion, ficheros);
-  return { app: b.id, base: b.base || '.', declaracion, ...res, ficheros };
+  const mono = hexagonalMonorepo();
+  const opciones = {};
+  if (mono) {
+    opciones.paquetesContexto = mono.paquetes;
+    opciones.generic = mono.generic;
+    if (b.tipo === 'paquete') {
+      const carpeta = b.base.split('/').pop();
+      opciones.contextoPropio = carpeta;
+      opciones.paquete = { nombre: b.paquete, carpeta };
+    }
+  }
+  const res = HX.comprobar(declaracion, ficheros, opciones);
+  return { app: b.id, tipo: b.tipo, base: b.base || '.', declaracion, ...res, ficheros };
 }
+const hexagonalDonde = (b) => (b.id ? `${b.tipo === 'paquete' ? 'paquete' : 'app'} ${b.id}` : 'ARCHITECTURE.md');
 function hexagonalEnValidate(errs, warns, gate) {
   let bases = [];
   try { bases = hexagonalBases(); } catch { return; }
   for (const b of bases) {
     const r = hexagonalDe(b);
-    const donde = b.id ? `app ${b.id}` : 'ARCHITECTURE.md';
+    const donde = hexagonalDonde(b);
+    if (!r.declaracion.declarada && b.tipo === 'paquete') continue;
     if (!r.declaracion.declarada) { warns.push(`[hexagonal] ${donde} no declara la sección '## Hexagonal': propuesta y pasos de migración con harness.js hexagonal --plan${b.id ? ` ${b.id}` : ''}`); continue; }
     if (r.conforme) continue;
     const det = [...r.errores, ...r.violaciones.slice(0, 5).map((v) => `${b.base && b.base !== '.' ? `${b.base}/` : ''}${v.rel}:${v.linea} ${v.regla} (${v.detalle})`)];
-    const msg = `[hexagonal] ${donde}: ${r.violaciones.length} violación(es)${r.errores.length ? ' y declaración incompleta' : ''} — ${det.join(' · ')}${r.violaciones.length > 5 ? ' …' : ''} (detalle: harness.js hexagonal)`;
+    const msg = `[hexagonal] ${donde}: ${r.violaciones.length} violación(es)${r.errores.length ? ` y ${r.errores.length} error(es) de declaración` : ''} — ${det.join(' · ')}${r.violaciones.length > 5 ? ' …' : ''} (detalle: harness.js hexagonal)`;
     (gate ? errs : warns).push(msg);
   }
 }
@@ -4422,7 +4457,7 @@ function despliegueEnValidate(errs, warns) {
   const DC = require('./lib/despliegue-cli.js');
   const r = DC.enValidate({
     diagnosticar: () => require('./lib/despliegue.js').diagnosticar(DC.contexto(ROOT, CONFIG_FILE)),
-    bases: () => (require('./lib/apps.js').esMonorepo(ROOT) ? hexagonalBases() : [{ id: null, base: '' }])
+    bases: () => (require('./lib/apps.js').esMonorepo(ROOT) ? hexagonalBases().filter((b) => b.tipo === 'app') : [{ id: null, base: '' }])
       .map((b) => { const h = hexagonalDe(b); return { id: b.id, donde: b.id ? `app ${b.id}` : 'ARCHITECTURE.md', declarada: h.declaracion.declarada, conCodigo: h.ficheros.length > 0 }; }),
   });
   errs.push(...r.errs);
@@ -4485,24 +4520,58 @@ function cmdHexagonal() {
     if (appId) {
       const a = require('./lib/apps.js').apps(ROOT, { schema: faroSchema() }).find((x) => x.id === appId);
       if (!a) { console.log(`La app '${appId}' no existe en este monorepo (harness.js apps).`); process.exit(1); }
-      bases = [{ id: a.id, base: a.ruta }];
+      bases = [{ id: a.id, base: a.ruta, tipo: a.tipo, paquete: a.paquete }];
     }
   } else if (!bases.length) bases = plan ? [{ id: null, base: '' }] : [];
   if (!bases.length) {
     console.log('hexagonal: no hay ARCHITECTURE.md (repo sin código o sin contrato): nada que comprobar. /faro:code lo crea con la sección «## Hexagonal».');
     return;
   }
-  const resultados = bases.map(hexagonalDe);
+  if (args.includes('--renombrar')) { hexagonalRenombrar(bases, args.includes('--aplicar'), json); return; }
+  const resultados = bases.map((b) => hexagonalDe(b));
   if (plan) {
-    const planes = resultados.map((r) => ({ app: r.app, base: r.base, plan: HX.planMigracion(r.ficheros) }));
+    const planes = resultados.map((r) => ({ app: r.app, tipo: r.tipo, base: r.base, plan: HX.planMigracion(r.ficheros) }));
     if (json) { console.log(JSON.stringify(planes.length === 1 ? planes[0] : planes, null, 2)); return; }
-    planes.forEach((p, i) => { if (i) console.log(''); HX.pintarPlan(p.app ? `app ${p.app}` : p.base, p.plan).forEach((l) => console.log(l)); });
+    planes.forEach((p, i) => { if (i) console.log(''); HX.pintarPlan(p.app ? hexagonalDonde({ id: p.app, tipo: p.tipo }) : p.base, p.plan).forEach((l) => console.log(l)); });
     return;
   }
   const sinFicheros = resultados.map(({ ficheros, ...r }) => r);
   if (json) console.log(JSON.stringify(sinFicheros.length === 1 ? sinFicheros[0] : sinFicheros, null, 2));
-  else resultados.forEach((r) => HX.pintar(r.app ? `app ${r.app}` : r.base, r.declaracion, r).forEach((l) => console.log(l)));
+  else resultados.forEach((r) => HX.pintar(r.app ? hexagonalDonde({ id: r.app, tipo: r.tipo }) : r.base, r.declaracion, r).forEach((l) => console.log(l)));
   if (resultados.some((r) => r.declaracion.declarada && !r.conforme)) process.exit(1);
+}
+
+// harness.js hexagonal --renombrar [--aplicar]: carpetas, imports y declaracion al ingles. Sin
+// --aplicar solo muestra el plan; con el, git mv (diff limpio y reversible). Se niega con el arbol sucio.
+function hexagonalRenombrar(bases, aplicar, json) {
+  const RN = require('./lib/hexagonal-renombrar.js');
+  const fuentes = require('./lib/hexagonal-fuentes.js')({ fs, path, ROOT });
+  const planes = bases.map((b) => {
+    const { arquitectura, ficheros } = fuentes.leerBase(b.base);
+    return { b, plan: RN.planRenombrado(arquitectura, ficheros, fuentes.existe(b.base)) };
+  });
+  if (!aplicar) {
+    if (json) { console.log(JSON.stringify(planes.map(({ b, plan }) => ({ app: b.id, base: b.base || '.', ...plan })), null, 2)); return; }
+    planes.forEach(({ b, plan }, i) => { if (i) console.log(''); RN.pintarRenombrado(hexagonalDonde(b), plan).forEach((l) => console.log(l)); });
+    if (planes.some(({ plan }) => plan.movimientos.length || plan.ediciones.length || plan.arquitectura)) {
+      console.log('\nAplícalo con: harness.js hexagonal --renombrar --aplicar (git mv; revisa el diff y haz commit)');
+    }
+    return;
+  }
+  let fallo = false;
+  for (const { b, plan } of planes) {
+    const donde = hexagonalDonde(b);
+    try {
+      const r = fuentes.aplicarRenombrado(b.base, plan, execFileSync);
+      console.log(`${donde}: ${r.movidas} carpeta(s) movida(s), ${r.lineas} import(s) reescrito(s)${plan.arquitectura ? ', ARCHITECTURE.md al inglés' : ''}`);
+      for (const c of r.configuracion) console.log(`  a mano: ${c} cita todavía las carpetas antiguas`);
+    } catch (e) {
+      fallo = true;
+      console.log(`${donde}: no se renombra — ${e.message}`);
+    }
+  }
+  if (fallo) process.exit(1);
+  console.log('Revisa el diff (git status / git diff -M) y haz commit.');
 }
 
 function cmdContrato() {

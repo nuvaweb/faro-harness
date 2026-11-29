@@ -67,23 +67,43 @@ Si el usuario ajusta algo, incorpora y re-presenta. **Sin su OK no se scaffoldea
 
 ## 3 · SCAFFOLDEA con arquitectura sólida
 
-Crea `src/` (o el layout idiomático del stack; en un monorepo, `apps/<nueva>/src/`) con **arquitectura hexagonal** (puertos y adaptadores) aplicando **SOLID y modularidad** — adaptado al proyecto, no una plantilla ciega:
+Crea el código con **arquitectura hexagonal por bounded context** (puertos y adaptadores, partida por contexto de negocio) aplicando **SOLID y modularidad**: primero el contexto, dentro las capas. Todo en **inglés** y kebab-case (carpetas, capas, contextos, ficheros); una carpeta o clave en español es un error que bloquea, y `harness.js hexagonal --renombrar --aplicar` la renombra sola (git mv + imports + ARCHITECTURE.md). Vale igual para **una sola app** que para un **monorepo**:
+
+**Una app** (un repo, un despliegue):
 
 ```
 src/
-├── dominio/          ← reglas de negocio PURAS, por concepto del funcional: sin E/S, sin entorno, sin SDKs
-├── aplicacion/       ← casos de uso: orquestan el dominio a través de los puertos
-├── puertos/          ← interfaces que el negocio necesita del mundo (repositorio, notificador, reloj…)
-├── adaptadores/      ← lo que toca el mundo: HTTP/handlers, base de datos, colas, APIs, config/entorno
-└── index.*           ← composición: el ÚNICO sitio que importa adaptadores y los inyecta en la aplicación
-tests/                ← espejo de src/, con un test real del primer caso de uso (no dummy vacío)
+├── <context>/                ← un bounded context por concepto de negocio del funcional (billing, lead-scoring…)
+│   ├── domain/               ← reglas de negocio PURAS: sin E/S, sin entorno, sin SDKs
+│   ├── application/          ← casos de uso: orquestan el domain a través de los ports
+│   ├── ports/                ← lo que el negocio necesita del mundo, por su PAPEL (lead-repository, event-publisher, clock)
+│   ├── adapters/<tech>/      ← lo que toca el mundo, por tecnología: cloudflare/, aws/, postgres/, zoho/, memory/
+│   ├── contracts/            ← API pública: tipos que otros contextos pueden importar
+│   ├── events/               ← API pública: hechos de negocio en pasado (lead-qualified, invoice-paid)
+│   └── index.*               ← API pública: lo que el contexto exporta
+├── shared/                   ← kernel compartido PURO (Money, Id…): no depende de ninguna capa
+└── entrypoints/              ← composición: el ÚNICO sitio que importa adapters/ y los inyecta (worker, lambda, cli)
+tests/                        ← espejo de src/, con un test real del primer caso de uso (no dummy vacío)
 ```
 
-- **La regla que no se negocia**: las dependencias apuntan hacia dentro. `dominio/` y `puertos/` no importan `aplicacion/` ni `adaptadores/`, no hacen E/S (`fetch`, `fs`, `process.env`, `open()`…) ni usan paquetes externos salvo los puros que se declaren en `permitidos`; `aplicacion/` no importa `adaptadores/`. Así el dominio se prueba sin red ni disco y cambiar de proveedor es cambiar un adaptador.
-- Lo comprueba el harness, no la memoria: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" hexagonal` lee la sección `## Hexagonal` de `ARCHITECTURE.md` (paso 3b) y lista cada import que la rompe; con la sección declarada, `validate --gates` lo **bloquea**.
+**Monorepo** (pnpm/npm workspaces): cada contexto es un paquete y las apps solo componen.
+
+```
+packages/<context>/           ← @<scope>/<context>, con su ARCHITECTURE.md y ## Hexagonal (src/domain/, src/application/…)
+packages/ui|config|session/   ← piezas TÉCNICAS sin ## Hexagonal: no son contextos y no llevan negocio
+apps/<app>/                   ← composición: ## Hexagonal solo con `- entrypoints:`; importa la API pública de los
+                                paquetes y sus adapters/ para cablearlos, nunca su domain/
+```
+
+- **La regla que no se negocia**: las dependencias apuntan hacia dentro. `domain/` y `ports/` solo importan `domain/`, `ports/` y `shared/`; no hacen E/S (`fetch`, `fs`, `process.env`, `open()`…) ni usan paquetes externos salvo los puros declarados en `allowed`; `application/` no importa `adapters/`; `shared/` no importa ninguna capa. Así el dominio se prueba sin red ni disco y cambiar de proveedor es cambiar un adaptador.
+- **Frontera de contexto**: un contexto importa de otro solo su `index`, `contracts/` o `events/` — nunca su `domain/`, sus `adapters/` ni su esquema de base de datos. Si es un tipo puro común, va a `shared/`.
+- **Genéricos frente a nicho**: los contextos reutilizables (identity, conversations, notifications…) se declaran en `generic` y no dependen de los de nicho; el nicho se registra en el genérico con un puerto o un evento.
+- **Sin marcas fuera de `adapters/<tech>/`**: ni carpetas, ni ficheros, ni nombres exportados del núcleo, `contracts/` o `events/` llevan nombre de producto (zoho, cloudflare, sqs, d1…). El puerto es `lead-repository`, no `d1-repository`; el evento es `lead-qualified`, no `zoho-lead-synced`. Un bus de eventos (Queues, SQS, EventBridge, Service Bus) es un puerto `ports/event-publisher` con su adaptador en `adapters/<tech>/`.
+- **Multinube**: cada nube es un adaptador con nombre canónico — `adapters/aws/`, `adapters/cf/` (Cloudflare), `adapters/google/`, `adapters/azure/` —, con su entrypoint en `entrypoints/` y su `infra/modules/<cloud>/`. Se crea **cuando toca** desplegar en esa nube, no por adelantado (el de `memory/` sí, desde el principio). Los alias (`cloudflare/`, `gcp/`…) son violación y `--renombrar` los corrige. Los SDKs de nube están prohibidos en el núcleo aunque se declaren en `allowed`. Pasar de Cloudflare a AWS es añadir `adapters/aws/` y `entrypoints/lambda.ts`, sin tocar `domain/` ni `application/`.
+- **Pieza de proveedor: piensa antes dónde va.** Antes de escribirla, decide qué es y dónde va: lo portable por tecnología va en su `adapters/<tech>/` (un repositorio SQL en `adapters/postgres/`); lo que solo existe en una nube va en `adapters/<cloud>/` (D1, KV, Queues → `adapters/cf/`); y la forma de conectarse en cada nube se cablea en su entrypoint. Ejemplo: con Hyperdrive, el repositorio sigue en `adapters/postgres/` y `entrypoints/worker.ts` le pasa `env.HYPERDRIVE.connectionString`; en AWS, `entrypoints/lambda.ts` le pasa la URL de RDS Proxy. El repositorio no cambia.
+- Lo comprueba el harness, no la memoria: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" hexagonal` lee la sección `## Hexagonal` de cada `ARCHITECTURE.md` (paso 3b) y lista cada import o nombre que la rompe con su arreglo; `validate --gates` lo **bloquea**, también una hexagonal plana sin contextos (salvo dentro de un paquete de contexto del monorepo).
 - **Diseño que se sostiene** (principios de [ub-mode](https://github.com/unclebob/ub-mode)): estados ilegales irrepresentables (tipos y constructores que no dejan crear un valor inválido), validación en el borde (el adaptador de entrada valida y el dominio recibe datos ya correctos), lógica pura en el centro, operaciones idempotentes donde se reintenta, y **un solo escritor** por cada dato. Al cambiar código: el cambio mínimo que resuelve la causa raíz, resta antes de sumar, y si un parche obliga a otro, rediseña. Lo mide `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" calidad` (CRAP < 10 y sin duplicados ≥ 0,8 en lo tocado); el CI generado lo exige en cada PR.
-- Frontal: el mismo corte — componentes y estado son adaptadores de UI; la lógica de negocio va en `dominio/`/`aplicacion/`, y los servicios que llaman a la API son adaptadores detrás de un puerto. Fullstack: un hexágono por lado (`apps/` o `src/server|client` según el stack).
-- Utilidades compartidas: si son puras, dentro de `dominio/` (o un paquete puro declarado en `permitidos`); si tocan el mundo, son un adaptador.
+- Frontal: el mismo corte — componentes y estado son adaptadores de UI; la lógica de negocio va en `domain/`/`application/` de su contexto, y los servicios que llaman a la API son adaptadores detrás de un puerto. Fullstack: un hexágono por lado (`apps/` o `src/server|client` según el stack).
 - Configura lint + format + test **funcionando** (scripts en package.json o equivalente).
 - **Control de entornos (obligatorio, no opcional)**:
   - `.env.example` VERSIONADO con TODAS las variables documentadas (nombre, para qué, ejemplo inocuo) — es el contrato de configuración.
@@ -121,7 +141,7 @@ Genera **`ARCHITECTURE.md` en la raíz** (en un monorepo, en la carpeta de la ap
 # Arquitectura — <proyecto>
 ## Mapa de módulos          ← cada módulo: UNA línea de responsabilidad + su carpeta
 ## Invariantes               ← reglas que NUNCA se rompen (p. ej. "dominio no importa de infraestructura")
-## Dónde va cada cosa        ← "¿un helper nuevo? → shared/·  ¿un endpoint? → <dominio>/api"
+## Dónde va cada cosa        ← "¿un helper nuevo? → shared/·  ¿un endpoint? → entrypoints/ + un caso de uso en <context>/application/"
 ## Convenciones              ← naming, errores, validación de entrada, logging
 ## Estándares                ← los CONTRATOS del sistema, según lo que sea:
 ##   · API: estilo (REST/RPC), formato de error ÚNICO, versionado, contrato OpenAPI si expone API
@@ -129,16 +149,19 @@ Genera **`ARCHITECTURE.md` en la raíz** (en un monorepo, en la carpeta de la ap
 ##   · Seguridad: authn/authz dónde se decide, secretos NUNCA en código, inputs siempre validados
 ##   · (lo que aplique al proyecto: eventos, jobs, i18n… — estándar declarado = estándar exigible)
 ## Testing                   ← librería, niveles, cómo correr, umbral de cobertura acordado
-## Hexagonal                 ← las capas, EXIGIBLES (rutas relativas a la carpeta de este ARCHITECTURE.md)
-- dominio: src/dominio/
-- aplicacion: src/aplicacion/
-- puertos: src/puertos/
-- adaptadores: src/adaptadores/
-- composicion: src/index.ts
-- permitidos:                ← paquetes externos PUROS que el dominio puede usar (p. ej. zod); vacío = ninguno
+## Hexagonal                 ← las capas, EXIGIBLES (rutas relativas a la carpeta de este ARCHITECTURE.md; `*` = contexto)
+- domain: src/*/domain/
+- application: src/*/application/
+- ports: src/*/ports/
+- adapters: src/*/adapters/
+- shared: src/shared/
+- entrypoints: src/entrypoints/
+- generic:                   ← contextos reutilizables que no dependen de los de nicho (p. ej. identity, notifications)
+- allowed:                   ← paquetes externos PUROS que el núcleo puede usar (p. ej. zod); vacío = ninguno
+##   En monorepo: cada packages/<context>/ declara src/domain/… sin `*`; cada apps/<app>/ solo `- entrypoints:`.
 ```
 
-La sección `## Hexagonal` es lo que convierte la arquitectura en un gate: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" hexagonal` la contrasta con los imports reales (JS/TS y Python) y `validate --gates` bloquea si se rompe. Sin ella, `validate` solo avisa. En un repo que ya tenía código, `harness.js hexagonal --plan` propone la sección y los pasos de migración a partir de lo que hay.
+La sección `## Hexagonal` es lo que convierte la arquitectura en un gate: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" hexagonal` la contrasta con los imports reales (JS/TS y Python) y `validate --gates` bloquea si se rompe. Sin ella, `validate` solo avisa (un paquete del monorepo sin ella es una pieza técnica y no se juzga). En un repo que ya tenía código, `harness.js hexagonal --plan` propone la sección y los pasos de migración a partir de lo que hay, y `harness.js hexagonal --renombrar [--aplicar]` pasa al inglés las carpetas y la declaración que estén en español.
 
 Regla para TODO el trabajo posterior en el repo: **si un cambio altera el mapa (módulo nuevo, límite movido), el mismo cambio actualiza ARCHITECTURE.md** — un manifiesto desactualizado es peor que ninguno. Los agentes/skills de código lo leen ANTES de tocar `src/`.
 

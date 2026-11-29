@@ -221,7 +221,9 @@ Fase 1: `cloudflare` (wrangler) y `terraform` (con detección de providers: `clo
 
 **Decisión del usuario:** el enfoque es siempre hexagonal, con puertos, adaptadores y carpetas bien estructuradas que permitan compatibilidad con otros destinos. Si mañana el foco pasa a AWS, solo se añaden o cambian adaptadores; el dominio no se toca.
 
-- **Estructura estándar, con rutas en inglés** (decisión del usuario: "en inglés las rutas, domains y demás… así estandarizamos"). Es la que propone FARO cuando el repo no declara ninguna; lo exigible sigue siendo lo declarado en `ARCHITECTURE.md > ## Hexagonal`, de modo que los repos existentes no se rompen:
+> **Actualizado el 2026-11-29** por [hexagonal por bounded context](2026-11-29-hexagonal-por-bounded-context.md): la estructura se parte primero por contexto de negocio (`src/<context>/domain|application|ports|adapters/<tech>/`, con `src/shared/` y `src/entrypoints/`; en monorepo, un paquete `@<scope>/<context>` por contexto y `apps/` solo de composición). Las carpetas y claves en español y la hexagonal plana sin contextos **bloquean**, y `harness.js hexagonal --renombrar --aplicar` renombra. Lo de abajo sigue valiendo dentro de cada contexto: cada nube es un `adapters/<cloud>/`, con su entrypoint y su `infra/modules/<cloud>/`.
+
+- **Estructura estándar, con rutas en inglés** (decisión del usuario: "en inglés las rutas, domains y demás… así estandarizamos"). Texto original, previo a los bounded contexts:
   ```
   src/
     domain/            reglas de negocio puras
