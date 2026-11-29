@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.6.1 — 2026-11-29
+
+### Documentación
+- Skill `code` y decisión hexagonal: dónde va un **workflow**. Los pasos son casos de uso en `application/`; el proceso se arranca con un puerto de negocio (`ports/lead-processing`); el encadenamiento va en el adaptador de su nube (Cloudflare Workflows en `adapters/cf/`, Step Functions en `adapters/aws/` con su state machine en `infra/modules/aws/`). Los pasos son idempotentes
+
 ## 3.6.0 — 2026-11-29
 
 ### Cambiado (ruptura: el gate bloquea más)
