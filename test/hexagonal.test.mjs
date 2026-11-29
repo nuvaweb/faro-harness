@@ -21,14 +21,15 @@ const HX = require(path.join(HOOKS, 'lib', 'hexagonal.js'));
 const LENG = require(path.join(HOOKS, 'lib', 'hexagonal-lenguajes.js'));
 
 const SECCION = `## Hexagonal
-- dominio: \`src/dominio/\`
-- aplicacion: src/aplicacion/
-- puertos: src/puertos/
-- adaptadores: src/adaptadores/
-- composicion: src/index.ts
-- permitidos: zod
+- domain: \`src/*/domain/\`
+- application: src/*/application/
+- ports: src/*/ports/
+- adapters: src/*/adapters/
+- shared: src/shared/
+- entrypoints: src/index.ts
+- allowed: zod
 `;
-const ARQ = `# Arquitectura — t\n\n## Mapa de módulos\n- dominio: reglas\n\n${SECCION}\n## Testing\nnode --test\n`;
+const ARQ = `# Arquitectura — t\n\n## Mapa de módulos\n- orders: pedidos\n\n${SECCION}\n## Testing\nnode --test\n`;
 
 // Ficheros ya extraidos (como los entrega el adaptador) a partir de { rel: texto }.
 const fich = (obj) => Object.entries(obj).map(([rel, texto]) => ({ rel, ...LENG.extraer(rel, texto) }));
@@ -36,13 +37,14 @@ const reglas = (r) => r.violaciones.map((v) => `${v.rel}:${v.regla}`);
 
 // ---------- Requisito: la hexagonal se declara en ARCHITECTURE.md ----------
 
-test('declaracion: lee capas, composicion y permitidos de la seccion (con o sin backticks)', () => {
+test('declaracion: lee capas, entrypoints y allowed de la seccion (con o sin backticks)', () => {
   const d = HX.leerDeclaracion(ARQ);
   assert.strictEqual(d.declarada, true);
-  assert.deepStrictEqual(d.capas.dominio, ['src/dominio/']);
-  assert.deepStrictEqual(d.capas.adaptadores, ['src/adaptadores/']);
-  assert.deepStrictEqual(d.composicion, ['src/index.ts']);
-  assert.deepStrictEqual(d.permitidos, ['zod']);
+  assert.deepStrictEqual(d.capas.domain, ['src/*/domain/']);
+  assert.deepStrictEqual(d.capas.adapters, ['src/*/adapters/']);
+  assert.deepStrictEqual(d.capas.shared, ['src/shared/']);
+  assert.deepStrictEqual(d.entrypoints, ['src/index.ts']);
+  assert.deepStrictEqual(d.allowed, ['zod']);
   assert.deepStrictEqual(d.errores, []);
 });
 
@@ -51,120 +53,128 @@ test('declaracion: sin la seccion no esta declarada', () => {
   assert.strictEqual(d.declarada, false);
 });
 
-test('declaracion: una seccion sin dominio es un error de declaracion y no da el repo por conforme', () => {
-  const d = HX.leerDeclaracion('## Hexagonal\n- adaptadores: src/adaptadores/\n');
+test('declaracion: una seccion sin domain es un error de declaracion y no da el repo por conforme', () => {
+  const d = HX.leerDeclaracion('## Hexagonal\n- adapters: src/*/adapters/\n');
   assert.strictEqual(d.declarada, true);
-  assert.ok(d.errores.some((e) => /dominio/.test(e)), JSON.stringify(d.errores));
+  assert.ok(d.errores.some((e) => /domain/.test(e)), JSON.stringify(d.errores));
   const r = HX.comprobar(d, []);
   assert.strictEqual(r.conforme, false);
 });
 
 // ---------- Requisito: el dominio no depende de infraestructura ----------
 
-test('dominio que importa un adaptador: violacion dominio → adaptadores con fichero y linea', () => {
+test('domain que importa un adaptador: violacion domain → adapters con fichero y linea', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/dominio/pedido.ts': "import { z } from 'zod';\nimport { guardar } from '../adaptadores/d1.ts';\n",
-    'src/adaptadores/d1.ts': 'export const guardar = () => {};\n',
+    'src/orders/domain/order.ts': "import { z } from 'zod';\nimport { save } from '../adapters/memory/repo.ts';\n",
+    'src/orders/adapters/memory/repo.ts': 'export const save = () => {};\n',
   }));
-  const v = r.violaciones.find((x) => x.rel === 'src/dominio/pedido.ts');
+  const v = r.violaciones.find((x) => x.rel === 'src/orders/domain/order.ts');
   assert.ok(v, JSON.stringify(r.violaciones));
-  assert.strictEqual(v.regla, 'dominio → adaptadores');
+  assert.strictEqual(v.regla, 'domain → adapters');
   assert.strictEqual(v.linea, 2);
   assert.strictEqual(r.conforme, false);
 });
 
-test('dominio que hace E/S (fetch o node:fs): violacion dominio hace E/S', () => {
+test('domain que hace E/S (fetch o node:fs): violacion domain hace E/S', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/dominio/precio.ts': 'export async function precio() { return fetch("https://x"); }\n',
-    'src/dominio/lector.ts': "import fs from 'node:fs';\nexport const leer = () => fs.readFileSync('x');\n",
-    'src/dominio/config.ts': 'export const k = process.env.CLAVE;\n',
+    'src/orders/domain/price.ts': 'export async function price() { return fetch("https://x"); }\n',
+    'src/orders/domain/reader.ts': "import fs from 'node:fs';\nexport const read = () => fs.readFileSync('x');\n",
+    'src/orders/domain/config.ts': 'export const k = process.env.KEY;\n',
   }));
   const rs = reglas(r);
-  assert.ok(rs.includes('src/dominio/precio.ts:dominio hace E/S'), rs.join('\n'));
-  assert.ok(rs.includes('src/dominio/lector.ts:dominio hace E/S'), rs.join('\n'));
-  assert.ok(rs.includes('src/dominio/config.ts:dominio hace E/S'), rs.join('\n'));
+  assert.ok(rs.includes('src/orders/domain/price.ts:domain hace E/S'), rs.join('\n'));
+  assert.ok(rs.includes('src/orders/domain/reader.ts:domain hace E/S'), rs.join('\n'));
+  assert.ok(rs.includes('src/orders/domain/config.ts:domain hace E/S'), rs.join('\n'));
 });
 
-test('dominio con paquete permitido o modulo sin E/S: sin violacion', () => {
+test('domain con paquete permitido, shared o modulo sin E/S: sin violacion', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/dominio/pedido.ts': "import { z } from 'zod';\nimport path from 'node:path';\nimport { Id } from './id.ts';\nimport type { Repo } from '../puertos/repo.ts';\n",
-    'src/dominio/id.ts': 'export type Id = string;\n',
-    'src/puertos/repo.ts': "import type { Id } from '../dominio/id.ts';\nexport interface Repo { get(id: Id): unknown }\n",
+    'src/orders/domain/order.ts': "import { z } from 'zod';\nimport path from 'node:path';\nimport { Id } from './id.ts';\nimport type { Repo } from '../ports/order-repository.ts';\nimport { Money } from '../../shared/money.ts';\n",
+    'src/orders/domain/id.ts': 'export type Id = string;\n',
+    'src/orders/ports/order-repository.ts': "import type { Id } from '../domain/id.ts';\nexport interface Repo { get(id: Id): unknown }\n",
+    'src/shared/money.ts': 'export type Money = number;\n',
   }));
   assert.deepStrictEqual(r.violaciones, []);
   assert.strictEqual(r.conforme, true);
 });
 
-test('dominio con paquete externo no permitido: violacion dominio usa paquete externo', () => {
+test('domain con paquete externo no permitido: violacion domain usa paquete externo', () => {
   const d = HX.leerDeclaracion(ARQ);
-  const r = HX.comprobar(d, fich({ 'src/dominio/a.ts': "import axios from 'axios';\n" }));
-  assert.deepStrictEqual(reglas(r), ['src/dominio/a.ts:dominio usa paquete externo']);
+  const r = HX.comprobar(d, fich({ 'src/orders/domain/a.ts': "import axios from 'axios';\n" }));
+  assert.deepStrictEqual(reglas(r), ['src/orders/domain/a.ts:domain usa paquete externo']);
 });
 
-test('dominio que importa aplicacion: violacion dominio → aplicacion', () => {
+test('domain que importa application: violacion domain → application', () => {
   const d = HX.leerDeclaracion(ARQ);
-  const r = HX.comprobar(d, fich({ 'src/dominio/a.ts': "import { x } from '../aplicacion/caso.ts';\n" }));
-  assert.deepStrictEqual(reglas(r), ['src/dominio/a.ts:dominio → aplicacion']);
+  const r = HX.comprobar(d, fich({ 'src/orders/domain/a.ts': "import { x } from '../application/place-order.ts';\n" }));
+  assert.deepStrictEqual(reglas(r), ['src/orders/domain/a.ts:domain → application']);
+});
+
+test('shared no depende de ninguna capa de un contexto', () => {
+  const d = HX.leerDeclaracion(ARQ);
+  const r = HX.comprobar(d, fich({ 'src/shared/money.ts': "import { Order } from '../orders/domain/order.ts';\n" }));
+  assert.deepStrictEqual(reglas(r), ['src/shared/money.ts:shared → domain']);
 });
 
 // ---------- Requisito: solo la composicion importa adaptadores ----------
 
-test('caso de uso que importa un adaptador: violacion aplicacion → adaptadores', () => {
+test('caso de uso que importa un adaptador: violacion application → adapters', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/aplicacion/crear-pedido.ts': "import { guardar } from '../adaptadores/d1.ts';\nimport { Pedido } from '../dominio/pedido.ts';\n",
+    'src/orders/application/place-order.ts': "import { save } from '../adapters/memory/repo.ts';\nimport { Order } from '../domain/order.ts';\n",
   }));
-  assert.deepStrictEqual(reglas(r), ['src/aplicacion/crear-pedido.ts:aplicacion → adaptadores']);
+  assert.deepStrictEqual(reglas(r), ['src/orders/application/place-order.ts:application → adapters']);
 });
 
 test('la composicion cablea adaptadores y casos de uso sin violacion', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/index.ts': "import { guardar } from './adaptadores/d1.ts';\nimport { crear } from './aplicacion/crear-pedido.ts';\nexport default { fetch: () => crear(guardar) };\n",
-    'src/adaptadores/d1.ts': "import fs from 'node:fs';\nexport const guardar = () => fetch('x');\n",
+    'src/index.ts': "import { save } from './orders/adapters/memory/repo.ts';\nimport { place } from './orders/application/place-order.ts';\nexport default { fetch: () => place(save) };\n",
+    'src/orders/adapters/memory/repo.ts': "import fs from 'node:fs';\nexport const save = () => fetch('x');\n",
   }));
   assert.deepStrictEqual(r.violaciones, []);
 });
 
 // ---------- Requisito: Python con las mismas reglas ----------
 
-test('python: dominio que importa requests sin permitir: violacion dominio usa paquete externo', () => {
+test('python: domain que importa requests sin permitir: violacion domain usa paquete externo', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/dominio/tarifa.py': 'from dataclasses import dataclass\nimport requests\n',
+    'src/orders/domain/fare.py': 'from dataclasses import dataclass\nimport requests\n',
   }));
-  assert.deepStrictEqual(reglas(r), ['src/dominio/tarifa.py:dominio usa paquete externo']);
+  assert.deepStrictEqual(reglas(r), ['src/orders/domain/fare.py:domain usa paquete externo']);
   assert.strictEqual(r.violaciones[0].linea, 2);
 });
 
-test('python: dominio que importa un adaptador por ruta absoluta o relativa', () => {
+test('python: domain que importa un adaptador por ruta absoluta o relativa', () => {
   const d = HX.leerDeclaracion(ARQ);
   const r = HX.comprobar(d, fich({
-    'src/dominio/a.py': 'from src.adaptadores.db import guardar\n',
-    'src/dominio/b.py': 'from ..adaptadores import db\n',
-    'src/dominio/c.py': 'import os\nx = os.environ["K"]\n',
+    'src/orders/domain/a.py': 'from src.orders.adapters.memory import save\n',
+    'src/orders/domain/b.py': 'from ..adapters import memory\n',
+    'src/orders/domain/c.py': 'import os\nx = os.environ["K"]\n',
   }));
   const rs = reglas(r);
-  assert.ok(rs.includes('src/dominio/a.py:dominio → adaptadores'), rs.join('\n'));
-  assert.ok(rs.includes('src/dominio/b.py:dominio → adaptadores'), rs.join('\n'));
-  assert.ok(rs.includes('src/dominio/c.py:dominio hace E/S'), rs.join('\n'));
+  assert.ok(rs.includes('src/orders/domain/a.py:domain → adapters'), rs.join('\n'));
+  assert.ok(rs.includes('src/orders/domain/b.py:domain → adapters'), rs.join('\n'));
+  assert.ok(rs.includes('src/orders/domain/c.py:domain hace E/S'), rs.join('\n'));
 });
 
 // ---------- Requisito: plan de migracion ----------
 
-test('plan: clasifica puros como dominio y los que hacen E/S como adaptador', () => {
+test('plan: clasifica puros como domain y los que hacen E/S como adapters', () => {
   const p = HX.planMigracion(fich({
-    'src/servicio.ts': "export const traer = () => fetch('https://x');\n",
-    'src/calculo.ts': 'export const suma = (a, b) => a + b;\n',
-    'src/index.ts': "import { traer } from './servicio.ts';\n",
+    'src/service.ts': "export const bring = () => fetch('https://x');\n",
+    'src/calc.ts': 'export const sum = (a, b) => a + b;\n',
+    'src/index.ts': "import { bring } from './service.ts';\n",
   }));
-  assert.ok(p.dominio.includes('src/calculo.ts'), JSON.stringify(p));
-  assert.ok(p.adaptadores.includes('src/servicio.ts'), JSON.stringify(p));
-  assert.ok(p.composicion.includes('src/index.ts'), JSON.stringify(p));
+  assert.ok(p.domain.includes('src/calc.ts'), JSON.stringify(p));
+  assert.ok(p.adapters.includes('src/service.ts'), JSON.stringify(p));
+  assert.ok(p.entrypoints.includes('src/index.ts'), JSON.stringify(p));
   assert.match(p.seccion, /^## Hexagonal/m);
+  assert.match(p.seccion, /- domain: src\/\*\/domain\//);
   assert.ok(p.pasos.length >= 3);
 });
 
@@ -219,9 +229,9 @@ const bloqueantes = (salida) => String(salida).split(/Avisos \(NO bloquean/)[0];
 
 const VIOLA = {
   'ARCHITECTURE.md': ARQ,
-  'src/dominio/pedido.ts': "import { guardar } from '../adaptadores/d1.ts';\n",
-  'src/adaptadores/d1.ts': 'export const guardar = () => {};\n',
-  'src/index.ts': "import { guardar } from './adaptadores/d1.ts';\n",
+  'src/orders/domain/order.ts': "import { save } from '../adapters/memory/repo.ts';\n",
+  'src/orders/adapters/memory/repo.ts': 'export const save = () => {};\n',
+  'src/index.ts': "import { save } from './orders/adapters/memory/repo.ts';\n",
 };
 
 test('comando: harness.js hexagonal --json devuelve capas y violaciones, y sale con error', () => {
@@ -229,8 +239,8 @@ test('comando: harness.js hexagonal --json devuelve capas y violaciones, y sale 
   assert.strictEqual(r.status, 1, r.stdout + r.stderr);
   const j = JSON.parse(r.stdout);
   const base = Array.isArray(j) ? j[0] : j;
-  assert.deepStrictEqual(base.declaracion.capas.dominio, ['src/dominio/']);
-  assert.strictEqual(base.violaciones[0].regla, 'dominio → adaptadores');
+  assert.deepStrictEqual(base.declaracion.capas.domain, ['src/*/domain/']);
+  assert.strictEqual(base.violaciones[0].regla, 'domain → adapters');
 });
 
 test('comando: --plan propone la seccion sin tocar el arbol de trabajo', () => {
@@ -275,7 +285,7 @@ const leer = (...p) => fs.readFileSync(path.join(RAIZ, 'plugins', 'faro', ...p),
 test('/faro:code scaffoldea hexagonal y la plantilla de ARCHITECTURE.md trae la seccion', () => {
   const s = leer('skills', 'code', 'SKILL.md');
   assert.match(s, /## Hexagonal/);
-  for (const c of ['dominio/', 'aplicacion/', 'puertos/', 'adaptadores/']) assert.ok(s.includes(c), `falta ${c}`);
+  for (const c of ['domain/', 'application/', 'ports/', 'adapters/', 'shared/', 'entrypoints/', 'src/*/domain/']) assert.ok(s.includes(c), `falta ${c}`);
   assert.match(s, /harness\.js" hexagonal/);
 });
 
