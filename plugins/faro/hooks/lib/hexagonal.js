@@ -79,6 +79,14 @@ const NUBES = Object.keys(NUBE_CANONICA);
 // Tecnologias de adaptador que no son un producto (dobles de test, local).
 const TECH_NEUTRA = new Set(['memory', 'in-memory', 'local', 'node', 'fake', 'stub', 'mock', 'test']);
 const RE_CONTEXTO = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+// Separador de palabras segun el lenguaje (decision del usuario): Python no puede importar un paquete o
+// modulo con guion, asi que va en snake_case (lead_scoring/, lead_qualified.py); JS/TS y el resto, en
+// kebab-case (lead-scoring/, lead-qualified.ts, @scope/lead-scoring), lo estandar de su ecosistema.
+const KEBAB = { re: RE_CONTEXTO, sep: '-', nombre: 'kebab-case', ej: 'lead-scoring' };
+const SNAKE = { re: /^[a-z][a-z0-9]*(_[a-z0-9]+)*$/, sep: '_', nombre: 'snake_case', ej: 'lead_scoring' };
+const estiloDe = (lenguaje) => (lenguaje === 'py' ? SNAKE : KEBAB);
+// El nombre con el separador de su estilo (lead_scoring → lead-scoring); solo cambia el separador.
+const conEstilo = (nombre, est) => String(nombre).replace(/[-_]+/g, est.sep);
 // Lo que otro contexto puede importar de uno: su raiz/index, sus contratos y sus eventos.
 const PUBLICO = /^(?:$|index(?:\.\w+)?$|(?:contracts|events)(?:\/|$))/;
 // Lo que ademas puede importar una app de composicion: los adaptadores, para cablearlos.
@@ -279,17 +287,17 @@ function apiPublica(rel, decl, propio) {
   const m = resto && resto.match(/^(contracts|events)\//);
   return m ? m[1] : null;
 }
-// Un evento es un hecho de negocio ya ocurrido: kebab-case en ingles y la ultima palabra en pasado
-// (lead-qualified, invoice-paid, order-shipped). Participios irregulares habituales, aparte.
+// Un evento es un hecho de negocio ya ocurrido: en ingles, con el separador de su lenguaje (kebab-case;
+// snake_case en Python) y la ultima palabra en pasado (lead-qualified, invoice-paid, order_shipped.py).
+// Participios irregulares habituales, aparte.
 const PASADO_IRREGULAR = new Set(['paid', 'sent', 'sold', 'bought', 'built', 'made', 'won', 'lost', 'held', 'set', 'read', 'done', 'given', 'taken', 'begun', 'written', 'chosen', 'kept', 'left', 'met', 'found', 'spent', 'shut', 'put', 'cut', 'hit', 'quit', 'reset', 'split', 'withdrawn', 'drawn', 'shown', 'known', 'grown', 'thrown', 'broken', 'spoken', 'frozen', 'stolen', 'forgotten', 'got', 'gotten', 'run', 'come', 'become', 'bound', 'dealt', 'led', 'lent', 'meant', 'overridden', 'ridden', 'rewritten', 'undone', 'upheld', 'withheld', 'sought', 'taught', 'thought', 'brought', 'caught', 'fought']);
 const ES_INDICE = /^(index|types?|schemas?|registry|catalog)$/;
-function eventoMalNombrado(rel) {
-  const base = rel.split('/').pop().replace(/\.\w+$/, '');
-  // En Python el modulo va en snake_case (lead_qualified.py): se mide igual.
-  const nombre = /\.py$/.test(rel) ? base.replace(/_/g, '-') : base;
+function eventoMalNombrado(rel, lenguaje) {
+  const nombre = rel.split('/').pop().replace(/\.\w+$/, '');
+  const est = estiloDe(lenguaje || (/\.py$/.test(rel) ? 'py' : null));
   if (ES_INDICE.test(nombre)) return null;
-  if (!RE_CONTEXTO.test(nombre)) return 'no es kebab-case en inglés';
-  const ultima = nombre.split('-').pop();
+  if (!est.re.test(nombre)) return `no es ${est.nombre} en inglés`;
+  const ultima = nombre.split(est.sep).pop();
   if (/(ed|en)$/.test(ultima) || PASADO_IRREGULAR.has(ultima)) return null;
   return 'no es un hecho en pasado';
 }
@@ -354,8 +362,14 @@ function comprobar(decl, ficheros, opciones = {}) {
       const ex = !p && exportaProducto(f, productos);
       if (ex) viola(f, ex.linea, `${que} con nombre de producto`, `${ex.nombre} (${ex.producto})`, arregloApi);
       if (api === 'events') {
-        const mal = eventoMalNombrado(f.rel);
-        if (mal) viola(f, 1, `evento ${mal}`, f.rel.split('/').pop(), arregloApi);
+        const mal = eventoMalNombrado(f.rel, f.lenguaje);
+        if (mal) {
+          const est = estiloDe(f.lenguaje);
+          const fich = f.rel.split('/').pop();
+          const bien = conEstilo(fich.replace(/\.\w+$/, ''), est);
+          viola(f, 1, `evento ${mal}`, est.re.test(bien) && bien !== fich.replace(/\.\w+$/, '') ? `${fich} → ${bien}${fich.match(/\.\w+$/)[0]}` : fich,
+            `${arregloApi}${est === SNAKE ? ' (en Python, snake_case: lead_qualified.py)' : ''}`);
+        }
       }
       for (const imp of f.imports || []) {
         if (esSdkNube(imp.spec)) viola(f, imp.linea, `${que} usa SDK de nube`, imp.spec, arregloApi);
@@ -377,7 +391,10 @@ function comprobar(decl, ficheros, opciones = {}) {
     }
     const capa = c.capa;
     const ctxO = c.contexto || propio;
-    if (c.contexto && !vistos.has(c.contexto)) vistos.set(c.contexto, f);
+    if (c.contexto) {
+      if (!vistos.has(c.contexto)) vistos.set(c.contexto, { f, py: false });
+      if (f.lenguaje === 'py') vistos.get(c.contexto).py = true;
+    }
     const pura = PURAS.includes(capa);
     if (NUCLEO.includes(capa)) {
       const arregloP = (x) => `nómbralo por su papel en el negocio (p. ej. lead-repository, job-queue) y deja «${x}» solo en adapters/${x}/`;
@@ -416,8 +433,17 @@ function comprobar(decl, ficheros, opciones = {}) {
       }
     }
   }
-  for (const [ctx, f] of vistos) {
-    if (!RE_CONTEXTO.test(ctx)) viola(f, 1, 'contexto con nombre no estándar', ctx, 'nombra el contexto por lo que hace el negocio, en inglés y kebab-case (p. ej. lead-scoring)');
+  // Un contexto con Python va en snake_case (su paquete tiene que poder importarse); si no, kebab-case.
+  for (const [ctx, { f, py }] of vistos) {
+    const est = py ? SNAKE : KEBAB;
+    if (est.re.test(ctx)) continue;
+    const bien = conEstilo(ctx, est);
+    if (est.re.test(bien)) {
+      viola(f, 1, 'contexto con nombre no estándar', `${ctx} → ${bien}`,
+        `${py ? 'un contexto con Python va en snake_case: un paquete con guion no se puede importar' : 'un contexto va en kebab-case'}; renómbralo con harness.js hexagonal --renombrar --aplicar`);
+    } else {
+      viola(f, 1, 'contexto con nombre no estándar', ctx, `nombra el contexto por lo que hace el negocio, en inglés y ${est.nombre} (p. ej. ${est.ej})`);
+    }
   }
   const conforme = decl.declarada && !errores.length && !violaciones.length;
   return { conforme, violaciones, errores, sinCapa, contextos, composicionPura };
@@ -456,7 +482,7 @@ function planMigracion(ficheros) {
   ].join('\n');
   const lista = (xs) => (xs.length ? xs.join(', ') : '(ninguno)');
   const pasos = [
-    `Parte el código por contexto de negocio: ${raiz}<context>/, en inglés y kebab-case (billing, leads, identity). Nunca por capa técnica (api, db, utils) ni por producto (zoho, lusha).`,
+    `Parte el código por contexto de negocio: ${raiz}<context>/, en inglés y kebab-case (snake_case en Python) (billing, leads, identity). Nunca por capa técnica (api, db, utils) ni por producto (zoho, lusha).`,
     ...(renombrar.length ? [`Renombra las carpetas en español a los nombres estándar: ${renombrar.map(([es, en]) => `${es}/ → ${en}/`).join(', ')} (harness.js hexagonal --renombrar --aplicar).`] : []),
     `Dentro de cada contexto: domain/, application/, ports/ y adapters/<tech>/ (uno por tecnología: cloudflare, aws, postgres, memory…). Lo puro común a varios contextos va en ${raiz}shared/.`,
     `Mueve a <context>/domain/ lo que no hace E/S (revisa que sea regla de negocio): ${lista(domain)}.`,
@@ -503,5 +529,5 @@ function pintarPlan(donde, plan) {
 
 module.exports = {
   leerDeclaracion, comprobar, planMigracion, pintar, pintarPlan, capaDe, contextoDe, raizContexto, rutaEnIngles,
-  esComposicionPura, CAPAS, CARPETA_ES, CLAVES_ES, NUBE_CANONICA, SDK_NUBE, esSdkNube,
+  esComposicionPura, CAPAS, CARPETA_ES, CLAVES_ES, NUBE_CANONICA, SDK_NUBE, esSdkNube, estiloDe, conEstilo,
 };

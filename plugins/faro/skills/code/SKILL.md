@@ -67,7 +67,7 @@ Si el usuario ajusta algo, incorpora y re-presenta. **Sin su OK no se scaffoldea
 
 ## 3 · SCAFFOLDEA con arquitectura sólida
 
-Crea el código con **arquitectura hexagonal por bounded context** (puertos y adaptadores, partida por contexto de negocio) aplicando **SOLID y modularidad**: primero el contexto, dentro las capas. Todo en **inglés** y kebab-case (carpetas, capas, contextos, ficheros); una carpeta o clave en español es un error que bloquea, y `harness.js hexagonal --renombrar --aplicar` la renombra sola (git mv + imports + ARCHITECTURE.md). Vale igual para **una sola app** que para un **monorepo**:
+Crea el código con **arquitectura hexagonal por bounded context** (puertos y adaptadores, partida por contexto de negocio) aplicando **SOLID y modularidad**: primero el contexto, dentro las capas. Todo en **inglés**; las palabras compuestas se separan según el lenguaje: **kebab-case** en JS/TS (`lead-scoring/`, `lead-qualified.ts`, `@scope/lead-scoring`) y **snake_case** en Python (`lead_scoring/`, `lead_qualified.py`), porque un paquete Python con guion no se puede importar; una carpeta o clave en español es un error que bloquea, y `harness.js hexagonal --renombrar --aplicar` la renombra sola (git mv + imports + ARCHITECTURE.md). Vale igual para **una sola app** que para un **monorepo**:
 
 **Una app** (un repo, un despliegue):
 

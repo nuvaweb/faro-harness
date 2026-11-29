@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## 3.7.0 — 2026-11-29
+
+### Cambiado
+- **Separador de palabras según el lenguaje**: los contextos y los eventos con varias palabras van en **kebab-case en JS/TS** (`lead-scoring/`, `lead-qualified.ts`) y en **snake_case en Python** (`lead_scoring/`, `lead_qualified.py`), porque un paquete Python con guion no se puede importar. Un contexto con Python ya no da violación por ir en snake_case; en cambio, `lead-scoring/` con Python o `lead-qualified.py` sí la dan. La violación muestra el nombre correcto (`lead_scoring → lead-scoring`)
+- `harness.js hexagonal --renombrar [--aplicar]` también corrige el separador de cada contexto según su lenguaje y reescribe los imports que lo citan. Solo cambia el separador: un nombre que no está en inglés o tiene mayúsculas lo decide una persona
+
 ## 3.6.1 — 2026-11-29
 
 ### Documentación

@@ -215,3 +215,36 @@ test('el núcleo no puede nombrar una nube, tampoco con su nombre canónico', ()
   const r = HX.comprobar(DECL(), fich({ 'src/leads/ports/cf-queue.ts': 'export interface Q {}', 'src/leads/domain/google-lead.ts': 'export const l = 1;' }));
   assert.deepStrictEqual(reglas(r).sort(), ['src/leads/domain/google-lead.ts:domain con nombre de producto', 'src/leads/ports/cf-queue.ts:ports con nombre de producto']);
 });
+
+// ---------- separador según el lenguaje: kebab-case en JS/TS, snake_case en Python ----------
+
+test('contexto: snake_case si tiene Python (un paquete con guion no se importa), kebab-case si no', () => {
+  const r = HX.comprobar(DECL(), fich({
+    'src/lead_scoring/domain/score.py': 'class Score: pass\n',
+    'src/billing-rules/domain/rule.py': 'class Rule: pass\n',
+    'src/order_tracking/domain/order.ts': 'export const o = 1;',
+    'src/lead-routing/domain/route.ts': 'export const r = 1;',
+  }));
+  const v = r.violaciones.map((x) => `${x.rel}:${x.detalle}`).sort();
+  assert.deepStrictEqual(v, [
+    'src/billing-rules/domain/rule.py:billing-rules → billing_rules',
+    'src/order_tracking/domain/order.ts:order_tracking → order-tracking',
+  ]);
+  assert.match(r.violaciones.find((x) => /billing-rules/.test(x.rel)).arreglo, /no se puede importar/);
+  assert.ok(r.violaciones.every((x) => /--renombrar/.test(x.arreglo)));
+});
+
+test('evento: el separador de su lenguaje, con el nombre bueno en el detalle', () => {
+  const r = HX.comprobar(DECL(), fich({
+    'src/leads/events/lead-qualified.py': 'class LeadQualified: pass\n',
+    'src/leads/events/lead_scored.ts': 'export type LeadScored = {};',
+    'src/leads/events/order_shipped.py': 'class OrderShipped: pass\n',
+    'src/leads/events/lead_qualify.py': 'class LeadQualify: pass\n',
+    'src/leads/events/lead-routed.ts': 'export type LeadRouted = {};',
+  }));
+  assert.deepStrictEqual(r.violaciones.map((x) => `${x.regla}:${x.detalle}`).sort(), [
+    'evento no es kebab-case en inglés:lead_scored.ts → lead-scored.ts',
+    'evento no es snake_case en inglés:lead-qualified.py → lead_qualified.py',
+    'evento no es un hecho en pasado:lead_qualify.py',
+  ]);
+});
