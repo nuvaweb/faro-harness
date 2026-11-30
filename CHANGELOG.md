@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## 3.8.0 — 2026-11-30
+
+### Añadido
+- **Aprendizajes antes de editar** (#37): un hook nuevo en `PreToolUse` (`grafo-hook pre`) cita los aprendizajes que tocan el fichero **antes** de editarlo. Antes solo salían después de la edición y solo si existía el índice del grafo: en un clon recién hecho, con `grafo.empuje: false` o con un fichero nuevo no salían aunque estuvieran en git
+- Pensado para gastar poco contexto: cada aprendizaje se cita **una vez por sesión** (vuelve a salir tras compactar), como mucho 3 (cuidados primero, luego descartados y decididos, por coste), solo con id, tipo, título y la ruta del `.md`; el porqué se lee a demanda. Sin carpeta de aprendizajes, el hook sale con una sola comprobación del disco
+- `grafo.aprendizajes: false` en `faro/config.json` lo apaga; `grafo.empuje: false` ya no lo silencia
+
+### Cambiado
+- La línea del grafo tras editar ya no repite los aprendizajes (`· ojo AP-NNN`): se dijeron antes de editar
+
 ## 3.7.0 — 2026-11-29
 
 ### Cambiado
