@@ -110,7 +110,7 @@
     },
     {
       "detecta": "README.md del proyecto",
-      "a": "RECONSTRUIR: README que refleje el proyecto REAL + capa FARO (harness, clasificacion, ramas main+develop, trabajar con Claude Code); toma lo util del que hubiera, sin arrastrar texto de plantilla; si no hay, crearlo"
+      "a": "RECONSTRUIR: README que refleje el proyecto REAL + capa FARO (harness, clasificacion, rama main con PR por issue, trabajar con Claude Code); toma lo util del que hubiera, sin arrastrar texto de plantilla; si no hay, crearlo"
     },
     {
       "detecta": "gestion/ (o superpowers/ legado) propio",

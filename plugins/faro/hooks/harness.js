@@ -259,11 +259,12 @@ function dominioArea(dom) { const t = dominiosTree(); if (!t || !dom) return nul
 const PROTECTED_BRANCHES = ['main', 'master'];
 const isProtected = (b) => PROTECTED_BRANCHES.includes(b);
 // Ramas SIN ESCRITURA DIRECTA (bloqueo duro de commit/Write/Edit para TODOS, tambien owner/admin/maintainer):
-// main, master Y develop. develop deja de ser zona de trabajo: solo recibe merge/PR (via /faro:consolidar).
+// main, master Y develop. FARO 3.0 no usa develop (cada rama entra por PR a la principal); se mantiene
+// protegida solo por los repos heredados que aun la tengan: ahi solo recibe merges.
 // El trabajo va SIEMPRE en una rama <tipo>/<slug>. Modo template exento.
 // EXTENSIBLE por repo (determinista, versionado): faro/config.json "ramas_protegidas": ["demo","pre"] —
-// cualquier rama de entorno que el equipo anada manana recibe el MISMO trato que develop (solo
-// merges/aprobacion; commit directo bloqueado). main/master/develop protegidas SIEMPRE.
+// cualquier rama de entorno que el equipo anada manana recibe el MISMO trato (solo merges; commit
+// directo bloqueado). main/master/develop protegidas SIEMPRE.
 const EXTRA_NO_WRITE = (() => {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(ROOT, CONFIG_FILE), 'utf8'));
@@ -273,7 +274,7 @@ const EXTRA_NO_WRITE = (() => {
 const NO_WRITE_BRANCHES = ['main', 'master', 'develop', ...EXTRA_NO_WRITE];
 const isNoWrite = (b) => NO_WRITE_BRANCHES.includes(b);
 // Convenciones de rama de TRABAJO (una por cambio): feature/legado + estilo Conventional
-// (feat/fix/bug/hotfix/chore/docs/refactor/perf/test/spike). Todas son "en flujo" y mergean a develop.
+// (feat/fix/bug/hotfix/chore/docs/refactor/perf/test/spike). Todas son "en flujo" y entran por PR a la rama principal.
 const BRANCH_TYPES = ['feat', 'fix', 'bug', 'bugfix', 'hotfix', 'chore', 'docs', 'refactor', 'perf', 'test', 'spike', 'feature'];
 const WORK_BRANCH_RE = new RegExp('^(' + BRANCH_TYPES.join('|') + ')/');
 // POLITICA DEL FLUJO (FARO 3.0, lib/flujo.js): rama principal, auto-merge, metodo de merge y tipos
@@ -1937,7 +1938,7 @@ function cmdPreDoc() {
     // Dos exenciones DISTINTAS que antes vivian fusionadas en un solo 'esInstancia' (bug real: el
     // gate de ramas protegidas se desactivaba TAMBIEN en el motor, no solo el de ESTADO.md/onboarding,
     // que es lo unico de lo que el motor esta exento). develop/main no se editan a mano es una
-    // convencion git UNIVERSAL, y el motor mismo declara seguirla (rama -> PR -> develop -> main,
+    // convencion git UNIVERSAL, y el motor mismo declara seguirla (rama -> PR a main con auto-merge,
     // NUNCA commit directo). Sin esta separacion, editar en develop/main del propio motor pasaba
     // sin ningun aviso -- el gate solo actuaba en 'git commit' (mas tarde, con mas cambios ya
     // acumulados en la rama equivocada), nunca en la edicion (mas temprano y mas barato de corregir).
@@ -2373,14 +2374,14 @@ function cmdPreBash() {
     if (targetIsTemplate) return; // modo template: el estandar se edita/commitea directo en main
     const gitCommitAny = /(^|[\s;&|(])git\b(?:\s+-C\s+\S+|\s+-[^\s]+|\s+--[^\s]+)*\s+commit\b/.test(cmd);
     const gitMergeAny = /(^|[\s;&|(])git\b[\s\S]*?\bmerge\b/.test(cmd);
-    // GATE develop: la integracion SOLO recibe MERGES/PR (via /faro:consolidar); el commit DIRECTO se BLOQUEA
-    // (develop deja de ser zona de trabajo — el estandar es <tipo>/<slug> -> PR/merge a develop). Los merges SI pasan.
+    // GATE develop (repos heredados): solo recibe MERGES; el commit DIRECTO se BLOQUEA. En FARO 3.0 el
+    // estandar es <tipo>/<N>-<slug> -> PR a la principal; develop ya no forma parte del ciclo. Los merges SI pasan.
     if (branch === 'develop' && gitCommitAny && !gitMergeAny) {
       deny(
-        `BLOQUEADO: 'git commit' directo en 'develop'${root !== ROOT ? ` (repo: ${path.basename(root)})` : ''} — develop es la INTEGRACION y NO se edita a mano (ni tu, ni owner/admin/maintainer). ` +
+        `BLOQUEADO: 'git commit' directo en 'develop'${root !== ROOT ? ` (repo: ${path.basename(root)})` : ''} — develop es del flujo anterior a FARO 3.0 y NO se edita a mano (ni tu, ni owner/admin/maintainer). ` +
         `El trabajo va en una rama <tipo>/<slug> (node .claude/hooks/harness.js rama <tipo> "<tema>") y entra por PR a ${RAMA_PRINCIPAL} (/faro:pr). Cambiate a una rama de cambio y commitea alli.`,
         'PreToolUse',
-        '⛔ git commit bloqueado en develop — trabaja en <tipo>/<slug> y consolida por PR',
+        `⛔ git commit bloqueado en develop — trabaja en <tipo>/<slug> y entra por PR a ${RAMA_PRINCIPAL}`,
       );
       return;
     }
@@ -4047,7 +4048,7 @@ function cmdReleaseAnalisis() {
 
 const cmd = process.argv[2];
 // ---------- Ramas de cambio con convencion (harness.js rama) ----------
-// Crea una rama de TRABAJO <tipo>/<slug> desde develop y cambia a ella. Una rama = un cambio.
+// Crea una rama de TRABAJO <tipo>/<N>-<slug> desde origin/<principal> y cambia a ella. Una rama = un cambio.
 // Uso: node .claude/hooks/harness.js rama <tipo> "<descripcion>"
 // Prefijo de rama -> tipo de issue del catalogo (faro-schema.json > enums.labels). Una rama fix/ es
 // un bug; una feat/ es trabajo de PLAN. Asi el harness puede PROPONER el comando exacto en vez de
