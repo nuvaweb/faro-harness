@@ -4948,16 +4948,31 @@ function cmdReporteNegocio() {
 function cmdGrafoHook(sub) {
   try {
     const E = require('./lib/grafo/empuje.js');
-    const ti = (leerPayloadSync().tool_input) || {};
+    const payload = leerPayloadSync();
+    const ti = payload.tool_input || {};
     const fp = ti.file_path;
     if (typeof fp !== 'string' || !fp) return;
-    if (!E.hayIndice(ROOT)) return;
     const rel = path.relative(ROOT, path.resolve(ROOT, fp)).split(path.sep).join('/');
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return;
+    if (sub === 'pre') {
+      // APRENDIZAJES ANTES DE EDITAR (#37): sin indice (los AP son memoria versionada, no cache) y cada AP
+      // una vez por sesion; el estado se reinicia al compactar, cuando el contexto anterior ya no esta.
+      const CM = contextoMod();
+      const ruta = CM.rutaEstado(ROOT, payload.session_id);
+      const est = ruta ? CM.leerEstado(ruta) : null;
+      const dicho = (a) => !!(est && est.dichos && est.dichos[CM.huella(`aprender\n${a.clave}`)]);
+      const r = E.lineasAntesDeEditar(ROOT, rel, { nuevo: (a) => !dicho(a) });
+      if (!r.lineas.length) return;
+      if (est) { r.citados.forEach((a) => CM.yaDicho(est, 'aprender', a.clave)); CM.guardarEstado(ruta, est); }
+      emit(r.lineas.join('\n'), 'PreToolUse');
+      return;
+    }
+    if (!E.hayIndice(ROOT)) return;
     if (sub === 'post') {
       const idx = E.cargarParaHook(ROOT);
       if (!E.enIndice(idx, rel)) return;
-      const l = E.lineaEdicion(idx, rel, ROOT);
+      // Sin root: los AP ya se citaron antes de editar (#37); aqui solo importadores y tests.
+      const l = E.lineaEdicion(idx, rel);
       if (l) emit(l, 'PostToolUse');
     } else if (sub === 'leer') {
       // Primero el recuento de lineas (barato y acotado); el indice solo se parsea si hay aviso.
