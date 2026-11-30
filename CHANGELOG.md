@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.1 — 2026-11-30
+
+### Corregido
+- **Restos del ciclo con `develop`** (#39): comentarios, notas de `faro-schema.json`, `harness-manifest.json`, el SKILL de monorepo y el mensaje de bloqueo de commit en `develop` describían aún «rama → PR → develop → main». Ahora reflejan el flujo de FARO 3.0: issue → rama `<tipo>/<N>-<slug>` → PR a la principal con auto-merge → CI. `develop` sigue protegida solo para repos heredados (sin cambio de comportamiento)
+
 ## 3.8.0 — 2026-11-30
 
 ### Añadido

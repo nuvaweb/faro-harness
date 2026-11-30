@@ -14,7 +14,7 @@ Pregunta (una cosa a la vez, sin jerga) cuál de estos casos es:
 - **B. «Tengo otros repos que quiero juntar aquí»** → `importar`. Pídele el nombre de cada repo (`org/repo`) y qué es cada uno.
 - **C. «Quiero una app NUEVA con un stack de la organización»** → no es esta skill: `/faro:code` la crea con `harness.js app nueva <id> --plantilla <REPO> --rol "<frase>"` (copia la plantilla sin historial, la adapta al workspace y la registra).
 
-Repo recién creado por el wizard (un único commit, aún en `develop`): añade `--inicial` a `monorepo init` (o a `app nueva`); solo en ese caso se aplica sin rama anclada. Con más historia, el flag no levanta ningún bloqueo.
+Repo recién creado por el wizard (un único commit, aún en la rama principal): añade `--inicial` a `monorepo init` (o a `app nueva`); solo en ese caso se aplica sin rama anclada. Con más historia, el flag no levanta ningún bloqueo.
 
 Antes de nada comprueba que está en una rama de trabajo anclada a un issue y con el árbol limpio (`git status`); si no, no sigas: ayúdale a crear la rama con `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" rama feat "<tema>" --issue <N>`.
 
