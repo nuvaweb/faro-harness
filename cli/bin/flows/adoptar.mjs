@@ -5,8 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import * as p from '@clack/prompts';
-import { argVal, paso, say, C, elige, pasoElige, correrPasos, pregunta, ok, confirma, YES, warn, DRY, caja, fail, run, runState, spinner, ui } from '../lib/core.mjs';
-import { slugify, dominiosVisibles } from '../lib/model.mjs';
+import { argVal, paso, say, C, elige, pregunta, ok, confirma, YES, warn, DRY, caja, fail, run, runState, spinner, ui } from '../lib/core.mjs';
+import { slugify } from '../lib/model.mjs';
 import { detectarDeclarada } from '../lib/forja-propia.mjs';
 import { perfilesConocidos } from '../lib/perfil.mjs';
 import { tokenPara } from '../lib/credenciales.mjs';
@@ -79,10 +79,11 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
   if (metaPrevia) {
     warn('Esta carpeta YA es un repo FARO (metadato presente).');
     // Dos necesidades distintas (decision 2026-07-30): PONER AL DIA un repo legado = check (doctor);
-    // RE-ADOPTAR solo tiene sentido para RECLASIFICAR (área — el nombre nunca cambia aqui).
+    // RE-ADOPTAR solo tiene sentido para RECLASIFICAR (el tipo de repo, que se confirma arriba — el
+    // nombre nunca cambia aqui). El área/departamento ya no se clasifica: un `domain` previo se conserva tal cual.
     const q = YES ? 'reclasificar' : await elige('Este repo ya es FARO. ¿Qué necesitas?', {
       actualizar: { etiqueta: 'Ponerlo al día (check)', explica: 'Estructura, migración al plugin, ramas y servidor — sin re-clasificar.' },
-      reclasificar: { etiqueta: 'Re-adoptar: cambiar la clasificación', explica: 'El área. El nombre NO cambia.' },
+      reclasificar: { etiqueta: 'Re-adoptar: cambiar la clasificación', explica: 'El tipo de repo (topics, metadato y capa FARO). El nombre NO cambia.' },
       cancelar: { etiqueta: 'Cancelar', explica: 'No tocar nada.' },
     });
     if (q === 'cancelar') { say('  Cancelado.'); return; }
@@ -95,13 +96,8 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
   }
   if (tieneGit) { const sucio = gitLocal(['status', '--porcelain']); if (sucio) warn(`Cambios git sin commitear (${sucio.split('\n').filter(Boolean).length} fichero(s)) — entrarán en el commit de adopción.`); }
 
-  paso('Clasificar');
-  // Solo el ÁREA (dominio). La ENTIDAD la clasifica el harness, no el CLI.
-  const clasif = await correrPasos([
-    { key: 'domain', run: (_, ctx) => pasoElige('¿De qué área es?', dominiosVisibles(catalogo.dominios, esOwner), argVal('domain') || argVal('departamento') || argVal('area'), ctx) },
-  ]);
-  const { domain } = clasif;
-  if (metaPrevia && metaPrevia.domain && metaPrevia.domain !== domain) warn(`El metadato tenía domain='${metaPrevia.domain}'; lo actualizo a '${domain}'.`);
+  // Sin paso de clasificar: el área/departamento no se pregunta (un --domain se ignora) y la ENTIDAD
+  // la clasifica el harness. La única clasificación del CLI es el tipo de repo, ya confirmado arriba.
   // NOMBRE: si el repo YA apunta a la org, se REUTILIZA el del remoto — re-adoptar NO es renombrar
   // y preguntar aqui invitaba a crear un SEGUNDO repo por error.
   // Solo se pregunta cuando la carpeta no tiene aun repo destino en la org.
@@ -118,8 +114,7 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
     if (!slug) { fail('Nombre inválido.'); return; }
     repoName = slug;   // nombre NATURAL, sin prefijo (el marcador FARO es el topic `faro`).
   }
-  const topics = ['faro', `dom-${domain}`, `nat-${naturaleza}`];
-  if (domain === 'innovacion') topics.push('innovacion');
+  const topics = ['faro', `nat-${naturaleza}`];
 
   // GitLab: ORDEN. Los proyectos pueden colgar del grupo raiz o de un subgrupo (clientes, areas...).
   // Si el grupo tiene subgrupos y no vino --org, se elige donde cae el proyecto. Con --yes: la raiz.
@@ -144,7 +139,6 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
   caja([
     `${C.d}Adoptar${C.x}     ${destino}`,
     `${C.d}Repo${C.x}        ${C.g}${org}/${repoName}${C.x}`,
-    `${C.d}Área${C.x}         ${domain}`,
     `${C.d}Tipo de repo${C.x} ${nat.etiqueta}`,
     `${C.d}Validación${C.x}   ${val.validacion}`,
     inv ? `${C.d}Rama fuente${C.x}  ${inv.ramaActual}  ${C.d}→ develop${C.x}` : null,
@@ -167,7 +161,7 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
   if (ex) ok(`El repo ${rutaRepo()} ya existe; lo uso.`);
   else {
     const cuenta = { org, personal: ctx.destino.personal };
-    const cr = await alta.crearRepo(s, cuenta, { nombre: repoName, descripcion: `${domain} · adoptado con FARO` });
+    const cr = await alta.crearRepo(s, cuenta, { nombre: repoName, descripcion: `${nat.etiqueta} · adoptado con FARO` });
     if (!cr.ok) { fail(`No pude crear ${repoName}: ${cr.mensaje}`); return; }
     runState.repoCreado = true; ok(`Repo creado: ${cr.web}`);
     const mant = await asegurarMantenedor(ctx.forja, s, cuenta, cr.ruta, auth.id);
@@ -192,9 +186,9 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
   }
   ok('Capa FARO aplicada (colisiones como *.faro).');
 
-  // Metadato v2 (nuestra clasificación gana; el harness lo LEE), con MERGE sobre lo previo: conserva
-  // alias y claves extra y borra el nombre legado.
-  escribirMetaRepo(destino, { ...(metaPrevia || {}), domain, teams: (metaPrevia && metaPrevia.teams) || [], tags: (metaPrevia && metaPrevia.tags) || [], validacion: val.validacion });
+  // Metadato v2 (el harness lo LEE), con MERGE sobre lo previo: conserva alias y claves extra (un
+  // `domain` heredado incluido, que ya no se usa ni se toca) y borra el nombre legado.
+  escribirMetaRepo(destino, { ...(metaPrevia || {}), teams: (metaPrevia && metaPrevia.teams) || [], tags: (metaPrevia && metaPrevia.tags) || [], validacion: val.validacion });
   estamparIdentidad(destino, auth, perfil);   // identidad del LOGIN al git config local -> telemetria coherente
   // Modelo PLUGIN: retira la copia legada del harness (la existente O la que acaba de traer el overlay
   // del template) y declara la distribucion del plugin en settings — todo entra en el commit de adopcion.
@@ -260,7 +254,7 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
   await configurarRemotoSeamless(destino, org, repoName, auth, ctx);   // remoto listo (SSH/gh/https limpio), sin token en .git/config; NO configura SSH de otra cuenta
   const rt = await alta.estamparTopics(s, rutaRepo(), topics);
   if (rt.ok) ok(`Topics aplicados: ${topics.join(' · ')}`); else warn('No pude aplicar los topics (no bloquea).');
-  await alta.configurar(s, rutaRepo(), { descripcion: `${repoName} · ${nat.etiqueta} · dom-${domain}` });
+  await alta.configurar(s, rutaRepo(), { descripcion: `${repoName} · ${nat.etiqueta}` });
   if (!ctx.destino.personal) say(`  ${C.d}Es privado: quizá solo tú lo veas hasta que des acceso a tu equipo desde la forja.${C.x}`);
   ok('Historial + capa FARO subidos.');
 

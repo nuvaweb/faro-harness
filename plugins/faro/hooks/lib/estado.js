@@ -132,8 +132,7 @@ function validateEstado() {
   // El tipo es OPCIONAL y NUNCA bloquea: si esta declarado y el catalogo lo conoce, adapta las
   // exigencias; si no lo conoce (valores antiguos), se IGNORA en silencio — no se obliga a nadie
   // a cambiar su metadato ni el nombre del repo (agnostico: faro-<slug>).
-  // dominio (departamento) del repo: LISTA CERRADA — se valida en clasificacionIssues() contra
-  // faro-schema.json > enums.dominios (gate de sesion y de validate). El domain de cada DOCUMENTO
+  // El departamento ('domain') del repo ya no se pide ni se valida (#43). El domain de cada DOCUMENTO
   // sigue libre (un repo puede albergar documentos de varios dominios).
   if (!fases.length) errs.push("Sin fases declaradas: anade al menos '### Fase 1 · <nombre> — pending'.");
   const total = Number.parseInt(fm.fases_total, 10);

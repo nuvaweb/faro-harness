@@ -1,22 +1,9 @@
-// model.mjs — catálogo por defecto (dominios, naturalezas, grupos), constantes y utilidades PURAS
+// model.mjs — catálogo por defecto (naturalezas, grupos), constantes y utilidades PURAS
 // (slugify, coincideRepo, tipoDeTopics, rel, validación de nombre).
 
-// NOTA: la ENTIDAD (clase del trabajo) ya NO la clasifica este CLI. Un documento puede corresponder a
-// varias entidades; eso lo resuelve el harness dentro de los templates. Aquí el único eje es el DOMINIO.
-// DOMINIO (los 10 del CDM): DE QUÉ ÁREA es. OBLIGATORIO. Se guarda como `domain`.
-const DOMINIOS = {
-  producto: { etiqueta: 'Producto', explica: 'Producto, I+D, diseño.' },
-  comercial: { etiqueta: 'Comercial', explica: 'Ventas y desarrollo de negocio.' },
-  operaciones: { etiqueta: 'Operaciones', explica: 'Entrega, soporte, logística, calidad.' },
-  financiero: { etiqueta: 'Financiero', explica: 'Finanzas, contabilidad, facturación.' },
-  legal: { etiqueta: 'Legal', explica: 'Contratos, cumplimiento, jurídico.' },
-  marketing: { etiqueta: 'Marketing', explica: 'Marca, contenidos, campañas.' },
-  rrhh: { etiqueta: 'RR. HH.', explica: 'Personas, talento, cultura.' },
-  sistemas: { etiqueta: 'Sistemas / IT', explica: 'Infraestructura e IT interno.' },
-  'master-data': { etiqueta: 'Datos maestros', explica: 'Clientes, catálogos, datos de referencia.' },
-  'servicios-generales': { etiqueta: 'Servicios generales', explica: 'Compras, instalaciones, administración.' },
-  innovacion: { etiqueta: 'Innovación', explica: 'I+D, IA, exploración estratégica.' },
-};
+// NOTA: este CLI no clasifica la ENTIDAD (clase del trabajo) ni el área/departamento del repo: el
+// único eje que pregunta es la NATURALEZA (dónde corre). Un `domain` o un topic `dom-*` heredados de
+// versiones anteriores se ignoran: ni se validan ni se reescriben.
 // Naturaleza del trabajo. Grupo: 'documental' o 'codigo'. El nivel 2 (donde corre) se auto-salta si el
 // grupo tiene una sola entrada.
 //
@@ -110,10 +97,10 @@ function coincideRepo(repo, q) {
   return (repo.topics || []).some((t) => t.startsWith('antes-') && casa(t.slice('antes-'.length)));
 }
 
-// Deriva una etiqueta legible de los topics de un repo (para el listado "abrir"): el DOMINIO.
+// Deriva una etiqueta legible de los topics de un repo (para el listado "abrir"): la NATURALEZA.
 function tipoDeTopics(topics = []) {
-  const dom = (topics.find((t) => t.startsWith('dom-')) || '').replace('dom-', '');
-  return (dom && (DOMINIOS[dom]?.etiqueta || dom)) || 'repo FARO';
+  const nat = (topics.find((t) => t.startsWith('nat-')) || '').replace('nat-', '');
+  return (nat && (NATURALEZAS[nat]?.etiqueta || nat)) || 'repo FARO';
 }
 function rel(iso) {
   try {
@@ -123,10 +110,6 @@ function rel(iso) {
     return `hace ${Math.floor(s / 86400)} d`;
   } catch { return ''; }
 }
-
-// Dominios que el usuario puede ELEGIR según su rol: los marcados soloOwner solo los ve el owner.
-const dominiosVisibles = (dominios, esOwner) =>
-  Object.fromEntries(Object.entries(dominios).filter(([, d]) => esOwner || !d.soloOwner));
 
 // Nombres poco específicos: se AVISA (no se bloquea) para que el repo sea reconocible.
 // Criterio: vacío · < 5 caracteres (pilla app/test/web/api/repo…) · o palabra común de 5+ letras
@@ -150,8 +133,8 @@ const parecidosA = (slug, repos = []) =>
   repos.filter((r) => r.name !== slug && coincideRepo(r, slug)).map((r) => r.name);
 
 export {
-  DOMINIOS, NATURALEZAS, GRUPOS,
+  NATURALEZAS, GRUPOS,
   SCOPES_CRITICOS, SCOPES_CI, SCOPES_OPCIONALES, SCOPES_PEDIDOS, SCOPE_AYUDA,
-  slugify, coincideRepo, tipoDeTopics, rel, dominiosVisibles,
+  slugify, coincideRepo, tipoDeTopics, rel,
   esNombreGenerico, sugerirLibres, parecidosA,
 };

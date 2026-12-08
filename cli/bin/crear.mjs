@@ -3,7 +3,7 @@
 // el harness, en GitHub o GitLab. El harness vive en el plugin de Claude Code; esto prepara el repo.
 //
 // Cuatro modos (lib/modos.mjs): instalar (sin sesión) · crear · traer (carpeta o URL, con migración
-// opcional) · conectar. La clasificación va en topics (faro · dom-<área> · nat-<tipo>) y en .faro.json; la
+// opcional) · conectar. La clasificación va en topics (faro · nat-<tipo>) y en .faro.json; la
 // sesión (~/.faro.json) la comparte el plugin. Dependencia: @clack/prompts. Node >= 20.12.
 'use strict';
 
@@ -11,7 +11,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import * as p from '@clack/prompts';
 import { args, DRY, YES, argVal, argFlag, C, ui, cancelar, elige, fail, warn, say, caja, paso, loadConfig } from './lib/core.mjs';
-import { NATURALEZAS, DOMINIOS, slugify, coincideRepo } from './lib/model.mjs';
+import { NATURALEZAS, slugify, coincideRepo } from './lib/model.mjs';
 import { checkPrerrequisitos } from './lib/repo.mjs';
 import { MENU, leerModo, AYUDA } from './lib/modos.mjs';
 import { flujoCrear } from './flows/crear.mjs';
@@ -25,7 +25,7 @@ if (args.includes('--help') || args.includes('-h')) { console.log(AYUDA); proces
 
 process.on('SIGINT', cancelar);
 
-const catalogo = { naturalezas: NATURALEZAS, dominios: DOMINIOS };   // viaja con el paquete
+const catalogo = { naturalezas: NATURALEZAS };   // viaja con el paquete
 
 // INSTALAR: el plugin y superpowers en Claude Code, sin sesión (el plugin es público). La cuenta de la
 // forja se pide solo al crear o traer un repo, o cuando el plugin opere la forja.

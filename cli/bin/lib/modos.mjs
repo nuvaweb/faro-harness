@@ -42,12 +42,10 @@ Modos (sin opciones, el wizard pregunta):
   --login                 Conectar con una forja (en el navegador) y salir. Admite varias cuentas.
 
 Crear sin preguntas (CI):
-  npx faro-harness --nombre="Analisis de red" --domain=producto --naturaleza=worker --dir=./proyectos --yes
+  npx faro-harness --nombre="Analisis de red" --naturaleza=worker --dir=./proyectos --yes
 
 Opciones:
   --org=<nombre>          Cuenta, organización o grupo destino.
-  --domain=<id>           Área: producto | comercial | operaciones | financiero | legal | marketing |
-                          rrhh | sistemas | master-data | servicios-generales | innovacion
   --naturaleza=<id>       documental | worker | app
   --plantilla=<id>        Plantilla de stack (worker: tanstack-ui).
   --monorepo              Monorepo pnpm: cada app en apps/<id>.

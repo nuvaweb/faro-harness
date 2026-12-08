@@ -249,9 +249,6 @@ function tiposDocumentoValidos() {
 function labelsCatalogo() { const s = faroSchema(); return (s && s.enums && Array.isArray(s.enums.labels)) ? s.enums.labels : []; }
 function labelSlugs() { return labelsCatalogo().filter((l) => !l.transversal).map((l) => l.slug); }
 // Taxonomia jerarquica de dominios (area -> [subareas]). Nodos validos = areas + subareas; area padre de una subarea.
-function dominiosTree() { const s = faroSchema(); return (s && s.enums && s.enums.dominios && !Array.isArray(s.enums.dominios)) ? s.enums.dominios : null; }
-function dominiosValidos() { const t = dominiosTree(); if (!t) return null; const out = new Set(); for (const [area, subs] of Object.entries(t)) { out.add(area); (subs || []).forEach((x) => out.add(x)); } return [...out]; }
-function dominioArea(dom) { const t = dominiosTree(); if (!t || !dom) return null; const d = String(dom).toLowerCase(); if (t[d]) return d; for (const [area, subs] of Object.entries(t)) if ((subs || []).includes(d)) return area; return null; }
 // Ramas principales protegidas: NUNCA se commitean/escriben directo; solo reciben merges (la aprobacion).
 // Se contemplan las dos por defecto habituales, ya que al copiar el template la principal puede ser 'master'.
 // Ramas PRINCIPALES (de aprobacion): main/master. Solo estas son destino final de la consolidacion
@@ -393,7 +390,7 @@ const CTX = {
   CHANGES_DIR, FUENTES: PATHS.dir('fuentes'),
   VALID_STATES, ACTIVE_STATES, NO_INSTANCIA, IS_ENGINE, DOC_PATHS, WORK_BRANCH_RE,
   PROTECTED_BRANCHES, BRANCH_TYPES, isProtected, isDone, isActive, normEstado,
-  faroSchema, dominiosValidos, labelSlugs,
+  faroSchema, labelSlugs,
   docsControlados: (...a) => docsControlados(...a), // function declaration de mas abajo (hoisted)
   parseEstado: (...a) => CTX.parseEstado(...a),     // se sustituye por la real al cargar lib/estado.js
 };
@@ -418,7 +415,6 @@ const templateMeta = (...a) => tiposMod().templateMeta(...a);
 const clasificacion = (...a) => tiposMod().clasificacion(...a);
 const personasEstadoIssues = (...a) => tiposMod().personasEstadoIssues(...a);
 const claveIssues = (...a) => tiposMod().claveIssues(...a);
-const clasificacionIssues = (...a) => tiposMod().clasificacionIssues(...a);
 const tipoLines = (...a) => tiposMod().tipoLines(...a);
 let _digestion; const digestionMod = () => { if (!_digestion) { _digestion = require(path.join(__dirname, 'lib', 'digestion.js'))(CTX); Object.assign(CTX, _digestion); } return _digestion; };
 const fuentesSinDigerir = (...a) => digestionMod().fuentesSinDigerir(...a);
@@ -2737,7 +2733,6 @@ function cmdValidate() {
   kpiIssues().forEach((i) => errs.push(`[kpi] ${i}`));
   requisitosIssues().forEach((i) => errs.push(`[req] ${i}`));
   if (!NO_INSTANCIA) personasEstadoIssues().forEach((i) => errs.push(`[personas] ${i}`));
-  if (!NO_INSTANCIA) clasificacionIssues().forEach((i) => errs.push(`[clasificacion] ${i}`));
   // Gates de codigo (solo INSTANCIAS con codigo — dormido en documental y en modo template, que lleva placeholders a proposito).
   const avisosDeps = []; // gates NO evaluados por problema de dependencias (se emiten con los avisos, no bloquean)
   const _cm = NO_INSTANCIA ? null : codeMod();
@@ -3371,7 +3366,6 @@ function cmdEstadoJson() {
     archivo: ESTADO_FILE,
     nombre: (ini && ini.fm.iniciativa) || null,
     concepto: c.concepto,
-    domain: c.domain,
     estado: (ini && ini.fm.estado) || null,
     fase_actual: ini ? (Number.parseInt(ini.fm.fase_actual, 10) || null) : null,
     fases: ini ? ini.fases.map((f) => ({

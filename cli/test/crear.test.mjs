@@ -1,12 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { slugify, coincideRepo } from '../bin/crear.mjs';
-import { DOMINIOS } from '../bin/lib/model.mjs';
-import { elige } from '../bin/lib/core.mjs';
+import * as model from '../bin/lib/model.mjs';
 
-test('domain: 11 áreas y mapeo ESTABLE', async () => {
-  assert.equal(Object.keys(DOMINIOS).length, 11);
-  for (const k of Object.keys(DOMINIOS)) assert.equal(await elige('t', DOMINIOS, k), k);
+test('el área (departamento) ya no forma parte del catálogo', () => {
+  assert.equal('DOMINIOS' in model, false);
+  assert.equal('dominiosVisibles' in model, false);
 });
 
 test('slugify normaliza acentos, espacios y símbolos', () => {

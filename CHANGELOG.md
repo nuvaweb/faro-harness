@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## 3.8.3 — 2026-12-08
+
+### Cambiado
+- **El departamento ya no se pide ni se valida** (#43):
+  - El arranque de sesión ya no avisa de "Clasificación SIN declarar" ni `validate` da error por un `domain` fuera del catálogo. Solo se muestra el concepto, si está declarado
+  - Fuera el catálogo `enums.dominios` de `faro-schema.json`, `domain` de `metadata_requerida` del manifiesto, y el dominio del one-pager y de `estado-json`
+  - Un repo que ya tenga `domain` en `faro/config.json` o en `ESTADO.md` no recibe ningún aviso: se ignora en silencio y no se reescribe
+  - El CLI (`faro-harness` 3.2.0) deja de preguntar "¿De qué área es?" en `crear` y `adoptar`; `--domain` (y sus alias `--departamento`/`--area`) se aceptan y se ignoran
+  - El `domain` de cada documento sigue siendo libre; los dominios de tests y las capas hexagonales no cambian
+
 ## 3.8.2 — 2026-12-08
 
 ### Corregido

@@ -78,12 +78,12 @@ Hay dos sitios de metadata, cada uno con su función:
   Qué ES. **Ya NO se pregunta ni se valida en el alta del repo** (CLI/harness): se gestiona en el
   grafo de conocimiento vía MCP (colección `faro_entities`, alineada con el CDM) y se asigna/usa
   cuando hay señal — **MUTABLE** (una iniciativa puede convertirse en servicio; cambia el campo, no
-  los repos). Al dar de alta un repo solo importan el **DEPARTAMENTO (dominio)** y los teams.
+  los repos). Al dar de alta un repo **no se pregunta ni se valida el departamento** (#43): solo importan los teams.
   Una **entidad** tiene **muchos** conceptos (Servicio → Gratia, Formación 360…).
 - **`replaced_by`** → el concepto que lo **sustituye** (relevo/linaje). El viejo pasa a
   `status: obsolete`; las referencias siguen resolviendo al vigente. Nada se pierde.
 
-> Ej.: **Gratia** = `domain: operaciones` (dónde está, obligatorio desde el alta), `entidad: servicio`
+> Ej.: **Gratia** = `domain: operaciones` (dónde está; dato del concepto en el grafo, no del alta del repo), `entidad: servicio`
 > (qué ES, asignada vía MCP cuando hay señal suficiente — no es un dato de alta). El REPO
 > (`gratia-back`) es el artefacto y apunta al concepto. **Entidad = clase · Concepto = instancia.**
 
@@ -101,7 +101,7 @@ Hay dos sitios de metadata, cada uno con su función:
 1. **Nombre libre, identidad por metadata.** El repo/fichero se llama como quiera; el `concepto:`
    del metadata es el ancla. Renombrar no rompe.
 2. **`github_id` = ancla inmutable del repo.** Recuperar/upsert por él, nunca por el nombre.
-3. **Dominio obligatorio y transversal.** Único puente con el CDM; puede ser varios.
+3. **Dominio del concepto, transversal y opcional.** Puente con el CDM; puede ser varios. FARO no lo pide en el alta del repo ni lo valida (#43).
 4. **Relación a CLASE CDM = opcional.** Solo cuando el concepto ES un dato canónico.
 5. **Atributos de datos → viven en el CDM** (`atlas-modelo.json`). FARO referencia, nunca copia.
 6. **Acuerdos/procedimientos = DOCS** (`type: POL`/`PRO`) bajo un repo, no entidades nuevas.

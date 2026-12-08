@@ -1,6 +1,6 @@
 {
   "version": "2.0",
-  "_nota": "Contrato UNICO de taxonomia FARO. Lo lee el harness (valida) y, opcionalmente, cualquier catalogo/integracion externa que el equipo conecte (agnostico al sistema concreto). MODELO v2 (ver modelo-faro.md): ENTIDAD=clase (alineada con el CDM) · CONCEPTO=instancia con nombre (la identidad) · DOC=documento (apunta al concepto) · REPO=espacio de trabajo DESVINCULADO (git_url). Anadir una clase/tipo/dominio = una entrada aqui.",
+  "_nota": "Contrato UNICO de taxonomia FARO. Lo lee el harness (valida) y, opcionalmente, cualquier catalogo/integracion externa que el equipo conecte (agnostico al sistema concreto). MODELO v2 (ver modelo-faro.md): ENTIDAD=clase (alineada con el CDM) · CONCEPTO=instancia con nombre (la identidad) · DOC=documento (apunta al concepto) · REPO=espacio de trabajo DESVINCULADO (git_url). Anadir una clase/tipo = una entrada aqui.",
   "_nota_layout": "RUTAS LOGICAS (#293): las rutas de este contrato (plantilla, carpeta, resuelve, tareas_json.directorio/resumen) se escriben en forma LOGICA, relativas al area: gestion/..., documentos/..., ESTADO.md, .faro.json. El motor las traduce al layout del repo con lib/paths.js ruta(): en un repo con faro/ son faro/gestion/..., faro/documentos/..., faro/ESTADO.md y faro/config.json; en uno sin migrar se leen tal cual en la raiz. src/, scripts/ y apps/ no se traducen.",
   "referencias": {
     "_nota": "ESTANDAR DE REFERENCIAS (#157, lib/referencias.js): la forma UNICA de citar un registro desde otro. 'patron' es una expresion regular (sin banderas) que se aplica al texto ya recortado y de como maximo 'max' caracteres; su primer grupo con valor es el identificador. 'canon' dice como se normaliza. Navegar: harness.js ir <ref> [--campo a.b] [--json]; quien la cita: harness.js refs <ref>. 'orden' es el orden de prueba (el primero que casa gana).",
@@ -17,7 +17,7 @@
     }
   },
   "enums": {
-    "_nota_entidad": "La ENTIDAD (clase: servicio/proyecto/iniciativa/procedimiento...) YA NO se pregunta en el CLI ni se valida aqui: se gestiona en el grafo de conocimiento por MCP (coleccion faro_entities, alineada con el CDM). En el alta de un repo solo importan el DEPARTAMENTO (dominio) y los teams. La entidad se asigna/usa via MCP cuando hay senal.",
+    "_nota_entidad": "La ENTIDAD (clase: servicio/proyecto/iniciativa/procedimiento...) YA NO se pregunta en el CLI ni se valida aqui: se gestiona en el grafo de conocimiento por MCP (coleccion faro_entities, alineada con el CDM). En el alta de un repo solo importan los teams: el departamento (dominio) ya no se pregunta ni se valida (#43). La entidad se asigna/usa via MCP cuando hay senal.",
     "estado_concepto": [
       "active",
       "obsolete"
@@ -84,20 +84,6 @@
       "restricted"
     ],
     "_nota_clasificacion": "Privacidad / access tier del DOCUMENTO (no del concepto). Un mismo concepto puede tener docs public y confidential.",
-    "dominios": {
-      "financiero": [],
-      "operaciones": [],
-      "producto": [],
-      "comercial": [],
-      "legal": [],
-      "marketing": [],
-      "rrhh": [],
-      "master-data": [],
-      "sistemas": [],
-      "servicios-generales": [],
-      "innovacion": []
-    },
-    "_nota_dominios": "Los 10 DOMINIOS CANONICOS del CDM (atlas-modelo.json). Lista PLANA (sin subareas). El dominio es ORIENTATIVO y FLEXIBLE: normalmente hay uno PRINCIPAL, pero un concepto puede relacionarse con VARIOS dominios (concepto.related cruza dominios libremente). NO es fijo por tipo de documento ni estrictamente obligatorio: si no esta claro, el agente lo PREGUNTA al usuario y puede quedar abierto. Valores SIEMPRE en espanol. Extensible: anade un dominio aqui. Es el eje compartido con el CDM.",
     "_nota_tipos": "EXTENSIBLE (data-driven): el harness lee los codigos de aqui, no estan hardcodeados. Para ANADIR un tipo: agrega { codigo, nombre, plantilla?, subtipos?, estandar? } en esta lista y (opcional) crea su plantilla en documentos/plantillas/<ambito>/<codigo>-<slug>.md (agrupadas por AMBITO: producto|operaciones|gobierno|negocio|gestion; el campo 'ambito' de cada tipo dice la subcarpeta); el tipo queda disponible al instante. Lookup rapido de la ruta: node .claude/hooks/harness.js plantilla <TIPO> (o --list para el catalogo por ambito). Si se conecta un catalogo externo con un campo 'type' de tipo enum/dropdown, anade tambien el valor alli (si es texto libre, no hace falta). El usuario/agente puede crear tipos nuevos segun necesite.",
     "tipos_documento": [
       {
@@ -1405,7 +1391,7 @@
         "version": "string (opcional)",
         "status": "enum:estado_concepto",
         "entity": "m2o:faro_entities (la CLASE: que ES; MUTABLE, iniciativa->servicio)",
-        "domain": "enum:dominios (UN dominio; obligatorio; el eje compartido con el CDM)",
+        "domain": "texto libre opcional (eje compartido con el CDM si existe; FARO no lo pregunta ni lo valida, #43)",
         "related": "m2m:faro_concepts (grafo de instancias; cruza dominios/entidades libremente)",
         "replaced_by": "m2o:faro_concepts (relevo/linaje; el viejo pasa a status obsolete)"
       }

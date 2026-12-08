@@ -96,7 +96,7 @@ Sin el wizard, el plugin se añade a mano dentro de Claude Code:
 ## Modo no interactivo
 
 ```
-npx faro-harness crear --nombre="Analisis de red" --domain=producto --naturaleza=worker --dir=. --yes
+npx faro-harness crear --nombre="Analisis de red" --naturaleza=worker --dir=. --yes
 ```
 
 ## Enlaces

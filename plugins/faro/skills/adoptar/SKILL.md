@@ -7,7 +7,7 @@ Adopta el rol **adoptador-faro** (agente del plugin) y ejecútalo **TÚ en esta 
 
 Petición del usuario: $ARGUMENTS.
 
-Contexto: normalmente se ejecuta DESPUÉS de `faro adoptar` (CLI, fase 1) que ya copió la base del harness y dejó las colisiones como `*.faro`. Aquí viene la parte inteligente: lee `${CLAUDE_PLUGIN_ROOT}/hooks/harness-manifest.json`, inventaría lo que ya hay (código, `faro/gestion/`, specs, `CLAUDE.md`, docs), lo **re-mapea** al layout FARO (mueve/funde con `git mv`, NUNCA borra), rellena `faro/config.json` (entidad/domain/concepto), y al final **valida con el harness** (`harness.js status`). El **stack (wrangler/package/código) es intocable**. Por carpeta: una a la vez (p. ej. `back` y `front`).
+Contexto: normalmente se ejecuta DESPUÉS de `faro adoptar` (CLI, fase 1) que ya copió la base del harness y dejó las colisiones como `*.faro`. Aquí viene la parte inteligente: lee `${CLAUDE_PLUGIN_ROOT}/hooks/harness-manifest.json`, inventaría lo que ya hay (código, `faro/gestion/`, specs, `CLAUDE.md`, docs), lo **re-mapea** al layout FARO (mueve/funde con `git mv`, NUNCA borra), rellena `faro/config.json` (entidad/concepto; el departamento ya no se pide, #43), y al final **valida con el harness** (`harness.js status`). El **stack (wrangler/package/código) es intocable**. Por carpeta: una a la vez (p. ej. `back` y `front`).
 
 **Qué hace adoptar (spec, en orden) — el rol lo detalla; aquí el resumen contractual:**
 

@@ -67,7 +67,7 @@ async function migrarCarpeta(cfg, dir, migrar) {
   return { org, nombre, url: `https://${perfil.host}/${ruta}.git` };
 }
 
-// pedido = leerModo(): { origen, repo, revisar, migrar }. catalogo: naturalezas y dominios.
+// pedido = leerModo(): { origen, repo, revisar, migrar }. catalogo: naturalezas.
 // Devuelve 'CREAR' si quien abre no tiene repos y quiere crear uno.
 async function flujoTraer(cfg, pedido, catalogo) {
   let { origen, migrar } = pedido;

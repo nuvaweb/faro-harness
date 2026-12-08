@@ -3,6 +3,17 @@
 Una entrada por versión publicada, la más reciente arriba. Criterio SemVer: **major** rompe un flujo o el
 contrato de un comando · **minor** añade comportamiento · **patch** corrige sin cambiar el comportamiento.
 
+## 3.2.0 — 2026-12-08
+
+### Cambiado
+
+- **El wizard ya no pregunta el área (departamento) del repo** (#43): `crear` y `adoptar` dejan de tener el paso «¿De qué área es?», porque no aportaba nada a la herramienta.
+  - Ni `.faro.json` recibe `domain` ni los topics llevan `dom-<área>`: la clasificación queda en `faro` + `nat-<tipo>`. El listado de «abrir» etiqueta cada repo por su tipo.
+  - `--domain` (y sus alias `--departamento`/`--area`) se acepta y se ignora, sin error: los scripts de CI que lo pasan siguen funcionando. Sale de la ayuda.
+  - `check` deja de avisar «sin domain en .faro.json» y ya no lo exige para poner al día los topics.
+  - Repos existentes: un `domain` en `.faro.json` o un topic `dom-*` se conservan tal cual; no se validan ni se reescriben.
+  - «Re-adoptar» sigue existiendo para reclasificar el tipo de repo, ya sin el área.
+
 ## 3.1.0 — 2026-11-28
 
 - **Varias cuentas en la misma forja**: `~/.faro.json` guarda cada login en `tokens[host].cuentas[login] = { token, user, orgs, orgs_ts }` (la misma forma que el plugin).
