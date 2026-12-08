@@ -15,6 +15,10 @@ const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const HARNESS = path.join(RAIZ, 'plugins', 'faro', 'hooks', 'harness.js');
 const WT = require(path.join(RAIZ, 'plugins', 'faro', 'hooks', 'lib', 'worktrees.js'));
 
+// Estos tests son de las reglas de limpieza, no de la edad minima (#41, ver worktrees-paralelo-seguro): los
+// worktrees se crean y se barren en el mismo segundo, asi que se quita la espera. Los procesos hijos la heredan.
+process.env.FARO_WORKTREES_EDAD_MIN = '0';
+
 let TMP, MAIN;
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 const dir = (n) => path.join(MAIN, '.claude', 'worktrees', n);

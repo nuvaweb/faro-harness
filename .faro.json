@@ -198,6 +198,7 @@
           "test/motor-protege-ramas.test.mjs",
           "test/hooks-en-worktrees.test.mjs",
           "test/worktrees-limpieza.test.mjs",
+          "test/worktrees-paralelo-seguro.test.mjs",
           "test/subir-con-token.test.mjs",
           "test/layout-faro.test.mjs",
           "test/migrar-layout.test.mjs",

@@ -1,7 +1,7 @@
 // lib/tarea.js — ESTADO DE UNA TAREA, en un solo sitio (#71).
 //
 // Que una tarea este hecha no lo dice una casilla ni una etiqueta: lo dicen HECHOS de la forja. La
-// cadena es issue #N -> rama <tipo>/N-slug -> PR que la referencia -> merge en develop (-> tag). Aqui
+// cadena es issue #N -> rama <tipo>/N-slug -> PR que la referencia -> merge en main (-> tag). Aqui
 // vive la UNICA regla que convierte esos hechos en un estado y en una accion; consolidar, publicar,
 // vigilar y hito verificar la usan en vez de decidir cada uno a su manera. Antes habia cinco sitios
 // con su logica y los issues se quedaban abiertos: 'Closes #N' solo cierra si el PR va a la rama por
@@ -45,7 +45,7 @@ const fusionadoEnEntrega = (pr) => Boolean(pr && pr.merged_at && BASES_DE_ENTREG
 const enBacklog = (issue) => Boolean(issue && issue.milestone && issue.milestone.title === NOMBRE_BACKLOG);
 
 // Estado de UNA tarea a partir de sus PRs (ya filtrados o no: se filtran aqui) y de las ramas remotas.
-//   hecha                 un PR que la referencia esta fusionado en develop/main
+//   hecha                 un PR que la referencia esta fusionado en main (o master/develop heredadas)
 //   descartada            cerrada como 'not_planned'
 //   cerrada-sin-evidencia cerrada como completada sin ningun PR fusionado que la respalde
 //   mencionada            un PR integrado la CITA sin palabra de cierre: puede estar hecha, pero una
@@ -114,7 +114,7 @@ function seccionDe(cuerpo, ...titulos) {
 function comentarioDeCierre(e, { version = null } = {}) {
   const ev = (e && e.evidencia) || {};
   const lineas = [
-    `Cerrada por el harness: el PR #${ev.pr}${ev.rama ? ` (\`${ev.rama}\`)` : ''} se integro en \`${ev.base || 'develop'}\`` +
+    `Cerrada por el harness: el PR #${ev.pr}${ev.rama ? ` (\`${ev.rama}\`)` : ''} se integro en \`${ev.base || 'main'}\`` +
       `${ev.fecha ? ` el ${ev.fecha}` : ''}${ev.commit ? `, commit \`${ev.commit}\`` : ''}.${version ? ` Publicada en v${version}.` : ''}`,
   ];
   if (e && e.bug) {

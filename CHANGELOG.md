@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## 3.8.2 — 2026-12-08
+
+### Corregido
+- **Trabajo en paralelo con worktrees, sin pisarse** (#41):
+  - La limpieza de worktrees ya no borra uno **bloqueado** (`git worktree lock`, el registro de ocupación), uno con **actividad reciente** (menos de 60 min, `FARO_WORKTREES_EDAD_MIN`) ni uno **externo** (Orca, VS Code, a mano) en el barrido automático. `worktrees --limpiar` los reconoce y los puede barrer si están limpios e integrados. FARO reconoce los worktrees, no los posee
+  - Se reconocen los worktrees con rama de FARO (`<tipo>/<N>-<slug>`) estén donde estén, no solo los de `.claude/worktrees/`
+  - `pre-bash` usa la rama del árbol donde corre el comando (`cwd` del payload): un agente en su worktree ya no ve vetado su commit porque el checkout principal está en `main`
+  - `rama` sobre una rama que ya está abierta en otro worktree dice dónde está y sale con error, en vez de afirmar un cambio que no ocurrió. También comprueba que el `git switch` funcionó
+  - La caché de tareas se escribe de forma atómica (temporal + renombrar): varias sesiones a la vez nunca dejan un JSON a medias
+  - Restos que proponían `develop` antes que `main` (base de pendientes en el arranque, comentario de cierre, ejemplos de PR)
+
 ## 3.8.1 — 2026-11-30
 
 ### Corregido

@@ -1,10 +1,17 @@
 // lib/worktrees.js — LIMPIEZA DE WORKTREES DE AGENTES (#251): que los worktrees que crean los agentes
 // aislados (.claude/worktrees/<x>) no queden olvidados en disco, sin perder nunca trabajo.
 //
-// REGLA. Solo se borra un worktree que cumple las TRES: (1) vive en <repo>/.claude/worktrees/, (2) no tiene
-// cambios sin guardar (ni ficheros sin seguimiento) y (3) su HEAD ya esta integrado en la base (develop; si
-// no existe, main/master), por merge normal o por squash/rebase. Cualquier otro se CITA por nombre y se deja.
-// Nunca se borra el worktree en el que se esta trabajando, ni uno fuera de .claude/worktrees/.
+// REGLA. Solo se borra un worktree que cumple TODAS: (1) no esta BLOQUEADO (`git worktree lock`: el registro de
+// ocupacion, nativo de git y visible para cualquier herramienta), (2) lleva un rato sin actividad (por defecto
+// 60 min; FARO_WORKTREES_EDAD_MIN) — con varias sesiones en paralelo, uno recien creado por OTRA esta limpio y con
+// el HEAD en la base, y sin esta regla parecia "integrado" —, (3) no tiene cambios sin guardar (ni ficheros sin
+// seguimiento) y (4) su HEAD ya esta integrado en la base (la rama principal, por defecto main), por merge normal
+// o por squash/rebase. Cualquier otro se CITA por nombre y se deja. Nunca se borra el worktree en uso.
+//
+// FARO RECONOCE, NO POSEE (#41). Los de <repo>/.claude/worktrees/ son de agentes: el barrido automatico (arranque
+// de sesion, SubagentStop) los limpia. Los de cualquier otra ruta (Orca, Herdr, VS Code, git a mano) se reconocen
+// por su rama (<tipo>/<N>-<slug>): se listan siempre y solo se borran con `worktrees --limpiar` explicito, con las
+// mismas reglas. Un worktree fuera de .claude/worktrees/ que no sigue la convencion no se toca nunca.
 //
 // SEGURIDAD: git con argumentos fijos (execFile, sin shell); `git worktree remove` SIN --force, asi que git
 // mismo se niega si hubiera algo sin guardar; los mensajes llevan solo el nombre de la carpeta del worktree.
@@ -24,17 +31,18 @@ const ok = (cwd, args) => { try { git(cwd, args); return true; } catch { return 
 const real = (p) => { try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch { return path.resolve(p); } };
 const igual = (a, b) => (process.platform === 'win32' ? real(a).toLowerCase() === real(b).toLowerCase() : real(a) === real(b));
 
-/** Entradas de `git worktree list --porcelain`: [{ ruta, head, rama|null, prunable }]. La primera es el checkout principal. */
+/** Entradas de `git worktree list --porcelain`: [{ ruta, head, rama|null, prunable, bloqueo|null }]. La primera es el checkout principal. */
 function entradas(root) {
   let txt;
   try { txt = git(root, ['worktree', 'list', '--porcelain']); } catch { return []; }
   return txt.split(/\r?\n\r?\n/).map((bloque) => {
-    const e = { ruta: null, head: null, rama: null, prunable: false };
+    const e = { ruta: null, head: null, rama: null, prunable: false, bloqueo: null };
     for (const l of bloque.split(/\r?\n/)) {
       if (l.startsWith('worktree ')) e.ruta = l.slice(9).trim();
       else if (l.startsWith('HEAD ')) e.head = l.slice(5).trim();
       else if (l.startsWith('branch ')) e.rama = l.slice(7).trim().replace(/^refs\/heads\//, '');
       else if (l.startsWith('prunable')) e.prunable = true;
+      else if (l === 'locked' || l.startsWith('locked ')) e.bloqueo = l.slice(7).trim() || 'sin motivo';
     }
     return e;
   }).filter((e) => e.ruta);
@@ -53,19 +61,49 @@ function integrado(cwd, base, head) {
   } catch { return false; }          // conflicto o git antiguo: ante la duda, NO esta integrado
 }
 
+// Rama con la convencion de FARO: <tipo>/<N>-<slug> (tipo Conventional o alias). Asi se reconoce un worktree
+// creado por otra herramienta sin registrarlo en ningun sitio: git es la fuente de verdad.
+function ramaDeFaro(rama) {
+  const m = /^([^/]+)\/\d+-[^/]+$/.exec(String(rama || ''));
+  return !!m && !!require('./flujo.js').tipoDeRama(rama);
+}
+
+const EDAD_DEFECTO_MIN = 60;
+function edadMinimaMs(o) {
+  if (o && Number.isFinite(o.edadMinimaMs)) return o.edadMinimaMs;
+  const env = Number(process.env.FARO_WORKTREES_EDAD_MIN);
+  return (process.env.FARO_WORKTREES_EDAD_MIN !== undefined && Number.isFinite(env) && env >= 0 ? env : EDAD_DEFECTO_MIN) * 60000;
+}
+
+// Ultima actividad: lo mas reciente entre la carpeta del worktree y su carpeta de administracion en .git
+// (index y HEAD cambian con cada add, commit, checkout o status). Sin datos -> ahora (ante la duda, reciente).
+function ultimaActividad(ruta) {
+  const mt = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } };
+  let t = mt(ruta);
+  try {
+    const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(path.join(ruta, '.git'), 'utf8'));
+    if (m) { const adm = path.resolve(ruta, m[1].trim()); t = Math.max(t, mt(adm), mt(path.join(adm, 'index')), mt(path.join(adm, 'HEAD'))); }
+  } catch { /* sin fichero .git: solo la carpeta */ }
+  return t || Date.now();
+}
+
 function dentroDe(carpeta, ruta) {
   const rel = path.relative(real(carpeta), real(ruta));
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 /**
- * Los worktrees de agentes del repo con el motivo por el que NO se pueden borrar (null = se pueden).
+ * Los worktrees de FARO del repo con el motivo por el que NO se pueden borrar (null = se pueden).
  * Solo lee: no modifica nada.
  * @param {string} root cualquier ruta dentro del repo (checkout principal o un worktree)
- * @param {{actual?: string}} [o] worktree en uso (por defecto, el del proceso)
- * @returns {{nombre: string, ruta: string, rama: string|null, motivo: string|null}[]}
+ * @param {{actual?: string, edadMinimaMs?: number, ahora?: number}} [o] worktree en uso (por defecto, el del
+ *   proceso); edad minima sin actividad para poder borrar (por defecto FARO_WORKTREES_EDAD_MIN o 60 min)
+ * @returns {{nombre: string, ruta: string, rama: string|null, externo: boolean, motivo: string|null}[]}
  */
-function clasificar(root, { actual } = {}) {
+function clasificar(root, o = {}) {
+  const { actual } = o;
+  const edadMin = edadMinimaMs(o);
+  const ahora = Number.isFinite(o.ahora) ? o.ahora : Date.now();
   const todas = entradas(root);
   if (!todas.length) return [];
   const principal = todas[0].ruta;
@@ -73,28 +111,36 @@ function clasificar(root, { actual } = {}) {
   const base = baseDe(principal);
   let enUso = actual;
   if (enUso === undefined) { try { enUso = git(process.cwd(), ['rev-parse', '--show-toplevel']); } catch { enUso = null; } }
-  return todas.slice(1).filter((e) => !e.prunable && dentroDe(carpeta, e.ruta)).map((e) => {
+  return todas.slice(1).filter((e) => !e.prunable && (dentroDe(carpeta, e.ruta) || ramaDeFaro(e.rama))).map((e) => {
     const nombre = path.basename(e.ruta);
+    const externo = !dentroDe(carpeta, e.ruta);
     let motivo = null;
     if (enUso && igual(enUso, e.ruta)) motivo = 'en uso (es el worktree de esta sesion)';
+    else if (e.bloqueo) motivo = `bloqueado (${e.bloqueo})`;
     else if (!fs.existsSync(e.ruta)) motivo = 'carpeta ausente';
+    else if (edadMin > 0 && ahora - ultimaActividad(e.ruta) < edadMin) motivo = `actividad reciente (menos de ${Math.round(edadMin / 60000)} min)`;
     else {
       let sucio = true;
       try { sucio = git(e.ruta, ['status', '--porcelain']) !== ''; } catch {}
       if (sucio) motivo = 'cambios sin guardar';
       else if (!base || !e.head || !integrado(principal, base, e.head)) motivo = base ? `rama sin integrar en ${base}` : 'sin rama base con la que comparar';
     }
-    return { nombre, ruta: e.ruta, rama: e.rama, motivo };
+    return { nombre, ruta: e.ruta, rama: e.rama, externo, motivo };
   });
 }
 
-/** Borra los worktrees que se pueden borrar y limpia registros huerfanos. Devuelve lo hecho y lo que queda. */
+/**
+ * Borra los worktrees que se pueden borrar y limpia registros huerfanos. Devuelve lo hecho y lo que queda.
+ * Los externos (fuera de .claude/worktrees/) solo con opts.externos (el --limpiar explicito): el barrido
+ * automatico nunca toca lo que creo otra herramienta.
+ */
 function barrer(root, opts = {}) {
   const principal = (entradas(root)[0] || {}).ruta;
   if (!principal) return { borrados: [], pendientes: [] };
   ok(principal, ['worktree', 'prune']);                              // registros de carpetas ya borradas a mano
   const borrados = []; const pendientes = [];
   for (const w of clasificar(principal, opts)) {
+    if (w.externo && !opts.externos) continue;
     if (w.motivo) { pendientes.push(w); continue; }
     try { git(principal, ['worktree', 'remove', w.ruta]); borrados.push(w.nombre); }   // sin --force: git se niega si hubiera algo
     catch { pendientes.push({ ...w, motivo: 'git no pudo borrarlo (en uso por otro proceso?)' }); }
@@ -139,12 +185,12 @@ function cli(argv, { root, out = (t) => console.log(t) } = {}) {
   const limpiar = argv.includes('--limpiar');
   const lineas = [];
   if (limpiar) {
-    const r = barrer(root);
+    const r = barrer(root, { externos: true });
     lineas.push(r.borrados.length ? `Borrados ${r.borrados.length}: ${r.borrados.join(', ')}.` : 'Nada que borrar: ningún worktree limpio e integrado.');
   }
   const ws = clasificar(root);
-  lineas.push(`Worktrees de agentes (.claude/worktrees): ${ws.length}`);
-  for (const w of ws) lineas.push(`  ${w.nombre}${w.rama ? ` · ${w.rama}` : ''} · ${w.motivo ? `se queda: ${w.motivo}` : 'borrable (limpio e integrado)'}`);
+  lineas.push(`Worktrees de FARO: ${ws.length} (de agentes en .claude/worktrees y, por su rama, los de otras herramientas)`);
+  for (const w of ws) lineas.push(`  ${w.nombre}${w.rama ? ` · ${w.rama}` : ''}${w.externo ? ` · ${w.ruta}` : ''} · ${w.motivo ? `se queda: ${w.motivo}` : 'borrable (limpio e integrado)'}`);
   if (!limpiar && ws.some((w) => !w.motivo)) lineas.push('Borra los marcados como borrables con: node harness.js worktrees --limpiar');
   if (gitignoreFalta(root)) lineas.push(`Falta ${LINEA_IGNORE} en el .gitignore: node harness.js worktrees --ignorar`);
   out(lineas.join('\n'));

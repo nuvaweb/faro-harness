@@ -11,7 +11,7 @@
  *      rapido, sin fusionar nada; la rama con checkout solo con el arbol limpio.
  *   3. Avisa si tu rama de trabajo va por DETRAS de su remoto (alguien subio cambios). Ir por DELANTE
  *      es trabajo tuyo sin subir: lo normal, no se avisa.
- *   4. Lista las ramas remotas con trabajo que aun NO esta en develop (pendientes de validar),
+ *   4. Lista las ramas remotas con trabajo que aun NO esta en la principal (pendientes de validar),
  *      reconociendo tambien las integradas por squash (su contenido ya esta en la base).
  *   Sin red: lo DICE. "No pude comprobar" no es "estas al dia".
  */
@@ -48,7 +48,8 @@ function ponerAlDia(t, actual, sucio) {
 }
 
 function pendientesEnRemoto(t, actual) {
-  const base = ['develop', 'main', 'master'].map((b) => `origin/${b}`)
+  // FARO 3.0: todo se integra en la principal; develop solo como ultimo recurso en repos heredados (#41).
+  const base = ['main', 'master', 'develop'].map((b) => `origin/${b}`)
     .find((r) => t(['rev-parse', '--verify', '--quiet', `refs/remotes/${r}`]) !== null);
   if (!base) return { base: null, ramas: [] };
   const excluir = new Set(['origin/HEAD', 'origin', ...INTEGRACION.map((b) => `origin/${b}`), `origin/${actual}`]);
