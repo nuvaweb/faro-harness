@@ -125,7 +125,7 @@ function reglaPlataforma(f) {
   if (f.forge === 'github') {
     return 'GITHUB / API (REGLA DURA — vale te pidan "/faro:pr" o solo "hazme/abre un PR" en lenguaje llano): para CUALQUIER operacion con la API de GitHub ' +
       '(abrir/ver/validar PRs, rol, comentarios) usa SIEMPRE los comandos por intencion (`harness.js pr`, `harness.js issue <N>`, `harness.js comentar <N> "…"`) o `node .claude/hooks/harness.js gh <ruta> [METODO] [json]`, que YA llevan el TOKEN DEL HARNESS (~/.faro.json). ' +
-      'Abrir un PR = una llamada API: `node .claude/hooks/harness.js gh repos/<org>/<repo>/pulls POST \'{"title":"..","head":"<rama>","base":"develop","body":".."}\'`. ' +
+      'Abrir un PR = una llamada API: `node .claude/hooks/harness.js gh repos/<org>/<repo>/pulls POST \'{"title":"..","head":"<rama>","base":"main","body":".."}\'`. ' +
       'NUNCA uses el CLI `gh` ni lo pidas instalar, NUNCA busques el token en env/git-config, y NUNCA te rindas con "gh no instalado" ni caigas a push+enlace: `gh` NO hace falta. ' +
       'Si `harness.js gh` responde SIN_TOKEN, la UNICA accion correcta es `node .claude/hooks/harness.js auth` (device-flow, codigo de 6 digitos) y reintentar.';
   }

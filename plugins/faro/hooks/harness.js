@@ -2258,6 +2258,23 @@ function avisoSaturacionBash(cmd) {
     if (aviso) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: aviso } }) + '\n');
   } catch { /* un fallo del aviso nunca bloquea */ }
 }
+// Raiz del arbol de trabajo donde corre el comando (payload.cwd) si pertenece al MISMO repositorio que ROOT
+// (mismo git-common-dir: el principal o uno de sus worktrees); si no, ROOT. Sin cwd o sin git: ROOT.
+function arbolDeLaSesion(cwd) {
+  if (!cwd || typeof cwd !== 'string') return ROOT;
+  try { if (!fs.statSync(cwd).isDirectory()) return ROOT; } catch { return ROOT; }
+  const arbol = raizRepo(cwd);
+  if (arbol === ROOT || !mismoArbol(arbol, ROOT)) return ROOT;
+  return arbol;
+}
+// ¿a y b son arboles de trabajo del mismo repositorio (mismo git-common-dir)?
+function mismoArbol(a, b) {
+  const comun = (d) => { try { return execFileSync('git', ['-C', d, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim(); } catch { return null; } };
+  const ca = comun(a); const cb = comun(b);
+  if (!ca || !cb) return false;
+  const real = (p) => { try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch { return path.resolve(p); } };
+  return real(ca).replace(/\\/g, '/').toLowerCase() === real(cb).replace(/\\/g, '/').toLowerCase();
+}
 function cmdPreBash() {
   // stdin ya se leyo arriba (salida temprana de ordenes inocuas): se reutiliza ese payload.
   const conPayload = (cb) => (_payloadSync !== undefined ? cb(_payloadSync) : readStdin(cb));
@@ -2344,11 +2361,17 @@ function cmdPreBash() {
     if (!/\bgit\b/.test(cmd)) { avisoSaturacionBash(cmd); return; }
     // La proteccion sigue al repo OBJETIVO del comando, no solo al de la sesion: cubre
     // 'git -C <ruta> ...' y 'cd <ruta> && git ...' (tambien desde subagentes/background).
-    let root = ROOT;
+    // ARBOL DE LA SESION (#41): el comando corre en payload.cwd. Si es OTRO arbol de trabajo del MISMO repo
+    // (un agente en su worktree), ese arbol y SU rama son los que cuentan: antes se miraba siempre la rama
+    // del checkout principal, y un agente en <tipo>/<N>-<slug> veia vetado su commit porque el principal
+    // estaba en main. Un repo ajeno no se adopta aqui (lo trata el alcance y el bloque 'root !== ROOT').
+    const SESION = arbolDeLaSesion(payload.cwd);
+    let root = SESION;
     const mC = cmd.match(/\bgit\s+-C\s+(?:"([^"]+)"|'([^']+)'|(\S+))/);
     const mCd = cmd.match(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))\s*(?:&&|;)/);
     const cand = (mC && (mC[1] || mC[2] || mC[3])) || (mCd && (mCd[1] || mCd[2] || mCd[3]));
-    if (cand) { try { const p = path.resolve(ROOT, cand.replace(/\$\w+/g, '')); if (p && fs.existsSync(p)) root = p; } catch {} }
+    if (cand) { try { const p = path.resolve(SESION, cand.replace(/\$\w+/g, '')); if (p && fs.existsSync(p)) root = p; } catch {} }
+    if (root !== SESION && mismoArbol(root, SESION)) root = SESION;
     let branch = null;
     try { branch = execFileSync('git', ['-C', root, 'rev-parse', '--abbrev-ref', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim(); } catch {}
     if (!branch) return;
@@ -2359,7 +2382,7 @@ function cmdPreBash() {
     // de main/develop aunque el README lo describe como obligatorio. El ciclo aplica SIEMPRE.
     // Deteccion TRIPLE (mas robusta que solo ESTADO.md): estado del trabajo, metadato de
     // clasificacion o settings del repo declarando el plugin faro — cualquiera marca repo gobernado.
-    if (root === ROOT && IS_ENGINE) return; // el MOTOR queda exento a proposito (modo motor)
+    if (root === SESION && IS_ENGINE) return; // el MOTOR queda exento a proposito (modo motor)
     const declaraFaro = (() => {
       try {
         const s = JSON.parse(fs.readFileSync(path.join(root, '.claude', 'settings.json'), 'utf8'));
@@ -2378,7 +2401,7 @@ function cmdPreBash() {
     // estandar es <tipo>/<N>-<slug> -> PR a la principal; develop ya no forma parte del ciclo. Los merges SI pasan.
     if (branch === 'develop' && gitCommitAny && !gitMergeAny) {
       deny(
-        `BLOQUEADO: 'git commit' directo en 'develop'${root !== ROOT ? ` (repo: ${path.basename(root)})` : ''} — develop es del flujo anterior a FARO 3.0 y NO se edita a mano (ni tu, ni owner/admin/maintainer). ` +
+        `BLOQUEADO: 'git commit' directo en 'develop'${root !== SESION ? ` (repo: ${path.basename(root)})` : ''} — develop es del flujo anterior a FARO 3.0 y NO se edita a mano (ni tu, ni owner/admin/maintainer). ` +
         `El trabajo va en una rama <tipo>/<slug> (node .claude/hooks/harness.js rama <tipo> "<tema>") y entra por PR a ${RAMA_PRINCIPAL} (/faro:pr). Cambiate a una rama de cambio y commitea alli.`,
         'PreToolUse',
         `⛔ git commit bloqueado en develop — trabaja en <tipo>/<slug> y entra por PR a ${RAMA_PRINCIPAL}`,
@@ -2387,7 +2410,7 @@ function cmdPreBash() {
     }
     if (!isNoWrite(branch)) return; // <tipo>/<slug>: flujo normal (main/master/develop ya tratados)
     // Repo objetivo DISTINTO al de la sesion en rama principal: mismo veto/confirmacion (generico, sin rol).
-    if (root !== ROOT) {
+    if (root !== SESION) {
       if (gitCommitAny && !gitMergeAny) {
         deny(`BLOQUEADO: 'git commit' directo en '${branch}' del repo ${path.basename(root)} (rama principal de solo-integracion). Crea alli una rama <tipo>/<slug> y commitea; a la principal se llega SOLO por PR.`, 'PreToolUse', `⛔ git commit bloqueado en '${branch}' (${path.basename(root)})`);
       } else if (gitMergeAny || /(^|[\s;&|(])git\b[\s\S]*?\bpush\b/.test(cmd)) {
@@ -2395,8 +2418,9 @@ function cmdPreBash() {
       }
       return;
     }
-    const g = gitInfo();
-    if (!g) return;
+    const g0 = gitInfo();
+    if (!g0) return;
+    const g = { ...g0, branch };                 // la rama del arbol donde corre el comando, no la del principal
     const gitMerge = /(^|[\s;&|(])git\b[\s\S]*?\bmerge\b/.test(cmd);
     const gitPush = /(^|[\s;&|(])git\b[\s\S]*?\bpush\b/.test(cmd);
     const gitCommit = /(^|[\s;&|(])git\b(?:\s+-C\s+\S+|\s+-[^\s]+|\s+--[^\s]+)*\s+commit\b/.test(cmd);
@@ -3825,7 +3849,7 @@ function codeSessionLines() {
 }
 
 // pr crear — abrir una peticion de integracion POR INTENCION, en la forja que sea. La skill /faro:pr
-// deja de conocer la forma de la API: 'harness.js pr crear --base develop --titulo "..." --cuerpo "..." [--revisor login]...'
+// deja de conocer la forma de la API: 'harness.js pr crear [--base main] --titulo "..." --cuerpo "..." [--revisor login]...'
 async function cmdPrCrear(m) {
   const a = process.argv.slice(4);
   const val = (k) => { const i = a.indexOf(k); return i >= 0 ? (a[i + 1] || '') : null; };
@@ -4127,7 +4151,21 @@ function cmdRama() {
   const g = gitInfo();
   if (!g) { console.log('Esto no es un repo git (o no hay commits). Inicializa el ciclo primero.'); process.exit(1); }
   if (git('rev-parse', '--verify', '--quiet', `refs/heads/${nombre}`) !== null) {
-    git('switch', nombre); console.log(`Rama '${nombre}' ya existia -> cambiado a ella.`); return;
+    // Una rama solo puede estar abierta en UN arbol de trabajo (#41): si otro worktree ya la tiene,
+    // git switch falla. Se dice donde esta en vez de afirmar un cambio que no ocurrio.
+    const otro = require('./lib/worktrees.js').entradas(ROOT)
+      .find((e) => e.rama === nombre && path.resolve(e.ruta) !== path.resolve(ROOT));
+    if (otro) {
+      console.log(`La rama '${nombre}' ya esta abierta en otro arbol de trabajo: ${otro.ruta}`);
+      console.log(`   Trabaja alli (o cierra ese worktree con  git worktree remove "${otro.ruta}"  si ya no se usa).`);
+      process.exit(1);
+    }
+    git('switch', nombre);
+    if (git('rev-parse', '--abbrev-ref', 'HEAD') !== nombre) {
+      console.log(`No pude cambiar a '${nombre}' (¿cambios sin guardar que chocan?). Hazlo a mano: git switch ${nombre}`);
+      process.exit(1);
+    }
+    console.log(`Rama '${nombre}' ya existia -> cambiado a ella.`); return;
   }
   // FARO 3.0: toda rama nace de lo ULTIMO de la principal en el remoto (sin develop). Se trae antes
   // para no arrancar desde un main local viejo; sin remoto o sin red, se usa el main local.
@@ -4281,7 +4319,9 @@ async function cmdCerrarFase() {
 // Sin forja o sin red: lo dice y no concluye nada ("no pude mirar" no es "no hay nada").
 function rutaCacheTareas() { return rutaObservado().replace(/observado-/, 'tareas-'); }
 function leerCacheTareas() { try { return JSON.parse(fs.readFileSync(rutaCacheTareas(), 'utf8')); } catch { return null; } }
-function guardarCacheTareas(resumen) { try { fs.writeFileSync(rutaCacheTareas(), JSON.stringify({ ts: Date.now(), ...resumen })); } catch { /* sin cache: se recalculara */ } }
+// Atomica (tmp + rename, #41): con varios agentes en paralelo dos sesiones pueden escribirla a la vez,
+// y un lector nunca debe ver un JSON a medias. Si falla, sin cache: se recalculara.
+function guardarCacheTareas(resumen) { require('./lib/json-seguro.js').escribirJsonAtomico(rutaCacheTareas(), { ts: Date.now(), ...resumen }, 0o644); }
 // Avisos de la cache para la sesion y validate (sin red). Vacio si no hay cache o no hay nada.
 function avisosTareasDeCache() {
   const c = leerCacheTareas();
