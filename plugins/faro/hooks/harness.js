@@ -2371,7 +2371,11 @@ function cmdPreBash() {
     const mCd = cmd.match(/(?:^|[;&|(]\s*)cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))\s*(?:&&|;)/);
     const cand = (mC && (mC[1] || mC[2] || mC[3])) || (mCd && (mCd[1] || mCd[2] || mCd[3]));
     if (cand) { try { const p = path.resolve(SESION, cand.replace(/\$\w+/g, '')); if (p && fs.existsSync(p)) root = p; } catch {} }
-    if (root !== SESION && mismoArbol(root, SESION)) root = SESION;
+    // Un destino explicito (-C / cd) se respeta SIEMPRE: se normaliza a la raiz de SU arbol y se lee SU rama.
+    // Si es otro worktree del mismo repo (p. ej. el checkout principal en main desde un worktree), sigue
+    // siendo un destino distinto y le aplican las reglas de la principal (#41, revision de seguridad).
+    if (root !== SESION) { try { const r = raizRepo(root); if (r) root = r; } catch {} }
+    if (root !== SESION && path.resolve(root).toLowerCase() === path.resolve(SESION).toLowerCase()) root = SESION;
     let branch = null;
     try { branch = execFileSync('git', ['-C', root, 'rev-parse', '--abbrev-ref', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim(); } catch {}
     if (!branch) return;

@@ -104,10 +104,10 @@ test('pre-bash usa la rama del worktree donde corre el comando (payload.cwd)', (
   git(R, 'commit', '-q', '-m', 'inicial');
   const WTR = path.join(TMP, 'gobernado-wt');
   git(R, 'worktree', 'add', '-q', '-b', 'fix/7-algo', WTR);
-  const pre = (cwd) => {
+  const pre = (cwd, command = 'git commit -m "x"') => {
     const r = spawnSync(process.execPath, [HARNESS, 'pre-bash'], {
       cwd: R, encoding: 'utf8', windowsHide: true,
-      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -m "x"' }, cwd }),
+      input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }),
       env: { ...process.env, CLAUDE_PROJECT_DIR: R, FARO_GUARDAS: 'on' },   // las guardas van apagadas por defecto (#22)
     });
     try { return JSON.parse(r.stdout).hookSpecificOutput || {}; } catch { return {}; }
@@ -116,6 +116,13 @@ test('pre-bash usa la rama del worktree donde corre el comando (payload.cwd)', (
   assert.strictEqual(enPrincipal.permissionDecision, 'deny', 'commit en main del principal: vetado');
   const enWorktree = pre(WTR);
   assert.notStrictEqual(enWorktree.permissionDecision, 'deny', `commit en fix/7-algo del worktree: ${JSON.stringify(enWorktree)}`);
+  // Un destino EXPLICITO manda: desde el worktree, 'git -C <principal> commit' cae en main y se veta.
+  const haciaPrincipal = pre(WTR, `git -C "${R.replace(/\\/g, '/')}" commit -m "x"`);
+  assert.strictEqual(haciaPrincipal.permissionDecision, 'deny', `git -C al principal desde el worktree: ${JSON.stringify(haciaPrincipal)}`);
+  // Y un 'cd' a una subcarpeta del propio worktree sigue siendo el worktree.
+  fs.mkdirSync(path.join(WTR, 'sub'), { recursive: true });
+  const enSub = pre(WTR, 'cd sub && git commit -m "x"');
+  assert.notStrictEqual(enSub.permissionDecision, 'deny', `cd a subcarpeta del worktree: ${JSON.stringify(enSub)}`);
 });
 
 // Una rama solo puede estar abierta en un arbol de trabajo. 'rama' sobre una rama que ya tiene otro
