@@ -52,12 +52,25 @@ test('diagnosticarEstructura: con .git, .mcp.json(propio) y clasificación váli
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-est2-'));
   fs.mkdirSync(path.join(dir, '.git'));
   fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { propio: { type: 'http', url: 'x' } } }));
-  fs.writeFileSync(path.join(dir, '.faro.json'), JSON.stringify({ domain: 'producto' }));
+  fs.writeFileSync(path.join(dir, '.faro.json'), JSON.stringify({ naturaleza: 'documental' }));
   const r = diagnosticarEstructura(dir);
   assert.equal(get(r, 'git').estado, 'ok');
   assert.equal(get(r, 'mcp').estado, 'ok');
   assert.equal(get(r, 'clasificacion').estado, 'ok');
+  assert.equal(get(r, 'clasificacion').detalle, 'nat-documental');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('diagnosticarEstructura: el área (domain) ya no se exige — sin ella ok; con una heredada, ok sin mencionarla', () => {
+  for (const meta of [{ teams: [] }, { domain: 'producto' }]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-est4-'));
+    fs.writeFileSync(path.join(dir, '.faro.json'), JSON.stringify(meta));
+    const c = get(diagnosticarEstructura(dir), 'clasificacion');
+    assert.equal(c.estado, 'ok');
+    assert.doesNotMatch(`${c.etiqueta} ${c.detalle}`, /domain|dom-/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, '.faro.json'), 'utf8')), meta, 'el metadato no se reescribe');
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 function tmpRepo() {

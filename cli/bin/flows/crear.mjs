@@ -1,10 +1,10 @@
-// flows/crear.mjs — flujo CREAR: clasifica (área), nombra (natural, sin prefijo), crea el repo vacío en
+// flows/crear.mjs — flujo CREAR: clasifica (naturaleza), nombra (natural, sin prefijo), crea el repo vacío en
 // la forja, lo puebla con el esqueleto (y el stack, si hay plantilla) y deja el clon listo en local.
 
 import path from 'node:path';
 import * as p from '@clack/prompts';
-import { paso, C, elige, eligePaso, pasoElige, correrPasos, BACK, argVal, argFlag, YES, fail, warn, spinner, ok, confirma, pregunta, say, caja, DRY, saveConfig, runState } from '../lib/core.mjs';
-import { GRUPOS, slugify, dominiosVisibles, esNombreGenerico, sugerirLibres, parecidosA } from '../lib/model.mjs';
+import { paso, C, elige, eligePaso, correrPasos, BACK, argVal, argFlag, YES, fail, warn, spinner, ok, confirma, pregunta, say, caja, DRY, saveConfig, runState } from '../lib/core.mjs';
+import { GRUPOS, slugify, esNombreGenerico, sugerirLibres, parecidosA } from '../lib/model.mjs';
 import { altaDesdeEsqueleto, asegurarMantenedor, identidadDe, urlGitDe } from '../lib/alta.mjs';
 import { elegirDestino, finalizarLocal, asegurarPluginSuperpowers, asegurarCredencialesPlugins } from '../lib/repo.mjs';
 import { overrideMarketplace } from '../lib/gitcred.mjs';
@@ -19,20 +19,19 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
   const ruta = () => `${org}/${repoName}`;
   // Una plantilla sin URL pública no se puede instanciar: ni se ofrece.
   const catalogo = { ...catalogoEntrada, naturalezas: conPlantillasPublicas(catalogoEntrada.naturalezas) };
-  // Paso 2 · Clasificar: ÁREA (dominio) + NATURALEZA (doc/worker/app -> plantilla). La ENTIDAD (clase
-  // del trabajo) la resuelve el harness: un documento puede corresponder a varias.
+  // Paso 2 · Clasificar: NATURALEZA (doc/worker/app -> plantilla). Ni el área/departamento (no aporta
+  // nada a la herramienta; un --domain heredado se ignora) ni la ENTIDAD, que resuelve el harness.
   paso('Clasificar el trabajo');
   const natFlag = argVal('naturaleza');
   if (natFlag && !catalogo.naturalezas[natFlag]) { fail(`Naturaleza '${natFlag}' no válida. Opciones: ${Object.keys(catalogo.naturalezas).join(', ')}.`); return; }
   const clasif = await correrPasos([
-    { key: 'domain', run: (_, ctx) => pasoElige('¿De qué área es?', dominiosVisibles(catalogo.dominios, esOwner), argVal('domain') || argVal('departamento') || argVal('area'), ctx) },
     { key: 'naturaleza', run: (_, ctx) => pasoNaturaleza(catalogo, natFlag, ctx) },
     { key: 'estructura', run: (acc, ctx) => pasoEstructura(catalogo.naturalezas[acc.naturaleza], ctx) },
     { key: 'eleccion', run: (acc, ctx) => (acc.estructura === 'monorepo'
       ? pasoAppsMonorepo(catalogo.naturalezas[acc.naturaleza], argVal('plantilla'), ctx)
       : pasoPlantilla(catalogo.naturalezas[acc.naturaleza], argVal('plantilla'), ctx)) },
   ]);
-  const { domain, naturaleza, estructura, eleccion } = clasif;
+  const { naturaleza, estructura, eleccion } = clasif;
   const nat = catalogo.naturalezas[naturaleza];
   if (eleccion === null) return;   // --plantilla invalida (el paso ya explico por que)
   // Todo repo nace del ESQUELETO. App única: la PLANTILLA (stack ya montado) se superpone en el primer
@@ -90,10 +89,9 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
     if (nombreFlag || await confirma('¿Correcto?')) break;
   }
 
-  // Topics de clasificación: faro (marcador) + dom-<área> + nat-<naturaleza> (+ innovacion).
+  // Topics de clasificación: faro (marcador) + nat-<naturaleza>.
   const tags = [];
-  const topics = ['faro', `dom-${domain}`, `nat-${naturaleza}`];
-  if (domain === 'innovacion') topics.push('innovacion');
+  const topics = ['faro', `nat-${naturaleza}`];
 
   // Paso 4 · Dónde clonar.
   paso('Dónde se crea');
@@ -103,7 +101,6 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
   say('');
   caja([
     `${C.d}Nombre${C.x}       ${C.g}${org}/${repoName}${C.x}`,
-    `${C.d}Área${C.x}         ${domain}`,
     `${C.d}Tipo${C.x}         ${naturaleza}`,
     ...(plantillaSel && plantillaSel.repo ? [`${C.d}Plantilla${C.x}    ${C.g}${plantillaSel.etiqueta}${C.x} ${C.d}(${plantillaSel.repo})${C.x}`] : []),
     ...(monorepo ? [`${C.d}Estructura${C.x}   ${C.g}monorepo${C.x}`, ...apps.map((a) => `${C.d}  apps/${a.id}${C.x}  ${a.rol} ${C.d}(${a.repo})${C.x}`)] : []),
@@ -127,7 +124,7 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
   }
   const spinGen = spinner('Creando el repositorio');
   const res = await altaDesdeEsqueleto({
-    alta, sesion: s, destino: cuenta, nombre: repoName, descripcion: `${repoName} · ${nat.etiqueta} · dom-${domain}`, topics,
+    alta, sesion: s, destino: cuenta, nombre: repoName, descripcion: `${repoName} · ${nat.etiqueta}`, topics,
     urlGit: (r) => urlGitDe(perfil, auth.token, r), identidad: identidadDe(auth, perfil), plantilla: plantillaSel,
   });
   spinGen();
@@ -162,7 +159,7 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
   // paso 6 y en el commit comun — no despues, que imprimia un paso extra tras los "Siguientes pasos".
   // Igual las apps del monorepo: van al MISMO commit comun.
   await finalizarLocal(auth, org, repoName, baseDir, destino, {
-    template: 'esqueleto', domain, tags, teams: [], naturaleza,
+    template: 'esqueleto', tags, teams: [], naturaleza,
     plantilla: plantillaUsada, plantillaKey: plantillaUsada ? plantilla : null,
     monorepo: monorepo ? { apps } : null,
     validacion: val.validacion, dePago: val.dePago, publico: val.publico,
@@ -180,7 +177,7 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
 }
 
 // Paso NATURALEZA (2 niveles: grupo → tipo) con soporte de atrás. --naturaleza salta el prompt.
-// Devuelve la clave de naturaleza, o BACK para volver al paso anterior (área).
+// Devuelve la clave de naturaleza, o BACK para volver al paso anterior (si lo hay).
 async function pasoNaturaleza(catalogo, natFlag, { atras }) {
   if (natFlag) return natFlag;   // ya validado arriba
   const grupos = [...new Set(Object.values(catalogo.naturalezas).map((n) => n.grupo || 'codigo'))];

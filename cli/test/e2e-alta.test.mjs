@@ -58,18 +58,23 @@ const NOREPLY = { github: '7+ana@users.noreply.github.com', gitlab: '7-ana@users
 const enLocal = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 const salida = (r) => `${r.stdout}\n${r.stderr}`;
 const verbos = (ll) => ll.map((l) => `${l.metodo} ${l.ruta}`);
+// Topics estampados en la forja (GitHub: PUT …/topics {names}; GitLab: PUT /projects/… {topics}).
+const topicsDe = (ll) => ll.flatMap((l) => (l.cuerpo && (l.cuerpo.names || l.cuerpo.topics)) || []);
 
 for (const id of Object.keys(FORJAS)) {
   test(`crear en ${id}, cuenta personal: repo con esqueleto, main y develop, y sin plantillas remotas`, () => {
     const e = escenario(id);
-    const r = e.lanzar([`--perfil=${id}`, '--yes', '--domain=sistemas', '--naturaleza=documental', '--nombre=mi-repo', '--no-open']);
+    const r = e.lanzar([`--perfil=${id}`, '--yes', '--naturaleza=documental', '--nombre=mi-repo', '--no-open']);
     assert.equal(r.status, 0, salida(r));
     assert.equal(salida(r).includes(TOKEN), false, 'el token no sale por pantalla');
     assert.equal(enBare(e.bare, 'rev-parse', '--verify', 'main').length, 40);
     const enDevelop = enBare(e.bare, 'ls-tree', '-r', '--name-only', 'develop').split('\n');
     for (const f of ['CLAUDE.md', '.gitignore', 'faro/config.json', '.claude/settings.json', 'faro/gestion/risks.md']) assert.ok(enDevelop.includes(f), `${f} en develop\n${enDevelop}`);
     const meta = JSON.parse(enBare(e.bare, 'show', 'develop:faro/config.json'));
-    assert.equal(meta.domain, 'sistemas'); assert.equal(meta.naturaleza, 'documental');
+    assert.equal(meta.naturaleza, 'documental');
+    assert.equal('domain' in meta, false, 'el área/departamento ya no se escribe');
+    assert.ok(topicsDe(e.llamadas()).includes('nat-documental'));
+    assert.equal(topicsDe(e.llamadas()).some((t) => t.startsWith('dom-')), false, 'sin topic dom-*');
     const v = verbos(e.llamadas());
     assert.ok(v.includes(e.f.crear), v.join('\n'));
     assert.equal(v.some((x) => x.includes('/generate')), false);
@@ -96,10 +101,12 @@ for (const id of Object.keys(FORJAS)) {
     assert.match(fs.readFileSync(path.join(e.home, '.gitconfig'), 'utf8'), new RegExp(`${e.f.host}/ajena`), 'el helper cubre al dueño del repo abierto');
   });
 
-  test(`crear en ${id} con una plantilla sin URL pública: avisa y sigue con el esqueleto`, () => {
+  test(`crear en ${id} con una plantilla sin URL pública: avisa y sigue con el esqueleto (y un --domain heredado se ignora)`, () => {
     const e = escenario(id);
     const r = e.lanzar([`--perfil=${id}`, '--yes', '--domain=sistemas', '--naturaleza=worker', '--plantilla=tanstack-ui', '--nombre=mi-repo', '--no-open']);
     assert.equal(r.status, 0, salida(r));
+    assert.equal('domain' in JSON.parse(enBare(e.bare, 'show', 'develop:faro/config.json')), false, '--domain no llega al metadato');
+    assert.equal(topicsDe(e.llamadas()).some((t) => t.startsWith('dom-')), false, '--domain no llega a los topics');
     assert.match(salida(r), /tanstack-ui.*no está disponible/);
     const enDevelop = enBare(e.bare, 'ls-tree', '-r', '--name-only', 'develop').split('\n');
     assert.ok(enDevelop.includes('CLAUDE.md'));
@@ -111,8 +118,12 @@ for (const id of Object.keys(FORJAS)) {
     const dir = path.join(e.trabajo, 'mi-repo'); fs.mkdirSync(dir);
     fs.writeFileSync(path.join(dir, 'app.py'), 'print(1)\n');
     fs.writeFileSync(path.join(dir, 'CLAUDE.md'), 'mío\n');
+    // --domain (heredado) se acepta y se ignora: ni falla ni se pregunta el área.
     const r = e.lanzar([`--perfil=${id}`, '--adoptar', '--yes', `--dir=${dir}`, '--domain=sistemas', '--naturaleza=app', '--nombre=mi-repo', '--no-open'], e.trabajo);
     assert.equal(r.status, 0, salida(r));
+    assert.equal('domain' in JSON.parse(enBare(e.bare, 'show', 'develop:faro/config.json')), false, 'sin domain en el metadato');
+    assert.deepEqual(topicsDe(e.llamadas()).filter((t) => t.startsWith('dom-')), [], 'sin topic dom-*');
+    assert.equal(/¿De qué área es\?/.test(salida(r)), false, 'no pregunta el área');
     assert.equal(salida(r).includes(TOKEN), false, 'el token no sale por pantalla');
     assert.equal(/Subi(r|endo) .*GitHub/.test(salida(r)) && id === 'gitlab', false, 'no nombra a la otra forja');
     const enDevelop = enBare(e.bare, 'ls-tree', '-r', '--name-only', 'develop').split('\n');
@@ -140,7 +151,7 @@ test('adoptar en gitlab con un webhook heredado en el perfil: no llama a nadie m
   fs.writeFileSync(path.join(e.home, '.faro.json'), JSON.stringify({ perfiles: [{ id: 'gitlab', webhook: 'https://n8n.ejemplo.es/w', webhook_token: 'S' }] }));
   const dir = path.join(e.trabajo, 'mi-repo');
   fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'app.txt'), 'hola');
-  const r = e.lanzar(['--perfil=gitlab', '--adoptar', '--yes', '--dir=.', '--domain=sistemas', '--naturaleza=documental', '--nombre=mi-repo', '--no-open'], dir);
+  const r = e.lanzar(['--perfil=gitlab', '--adoptar', '--yes', '--dir=.', '--naturaleza=documental', '--nombre=mi-repo', '--no-open'], dir);
   assert.equal(r.status, 0, salida(r));
   assert.deepEqual([...new Set(e.llamadas().map((l) => l.host))], ['gitlab.com']);
 });
@@ -153,7 +164,7 @@ test('traer y migrar a gitlab: crea el destino, sube todas las ramas y tags, cam
   fs.writeFileSync(path.join(dir, 'app.py'), 'print(1)\n'); g('add', '.'); g('commit', '-qm', 'uno'); g('tag', 'v1');
   g('checkout', '-qb', 'feature/x'); fs.writeFileSync(path.join(dir, 'x.txt'), 'x'); g('add', '.'); g('commit', '-qm', 'dos'); g('checkout', '-q', 'main');
   g('remote', 'add', 'origin', 'https://github.com/viejo/app.git');
-  const r = e.lanzar(['--perfil=gitlab', '--traer', '--migrar=https://gitlab.com/ana/mi-repo.git', '--yes', '--dir=.', '--domain=sistemas', '--naturaleza=app', '--no-open'], dir);
+  const r = e.lanzar(['--perfil=gitlab', '--traer', '--migrar=https://gitlab.com/ana/mi-repo.git', '--yes', '--dir=.', '--naturaleza=app', '--no-open'], dir);
   assert.equal(r.status, 0, salida(r));
   assert.equal(salida(r).includes(TOKEN), false, 'el token no sale por pantalla');
   assert.equal(enBare(e.bare, 'rev-parse', '--verify', 'feature/x').length, 40, 'la rama de trabajo viaja');

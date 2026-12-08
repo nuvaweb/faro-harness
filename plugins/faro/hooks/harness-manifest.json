@@ -118,8 +118,6 @@
     }
   ],
   "metadata_requerida": [
-    "entidad",
-    "domain",
     "concepto"
   ],
   "validate": [

@@ -125,7 +125,7 @@ function buildOnepagerModel() {
   const notaPie = 'Adaptativo por tipo: proyecto → fases · RAID · KPIs; worker/app → gates · tests · despliegue · endpoints; iniciativa → OKRs · discovery.';
 
   return {
-    meta: { nombre: fm.iniciativa || fm.nombre || path.basename(ROOT), tipo, entidad, domain: clas.domain || null, owner: fm.owner || null, faseActual, fasesTotal, faseNombre: cur ? cur.nombre : null, fecha, objetivo: fm.objetivo || null },
+    meta: { nombre: fm.iniciativa || fm.nombre || path.basename(ROOT), tipo, entidad, owner: fm.owner || null, faseActual, fasesTotal, faseNombre: cur ? cur.nombre : null, fecha, objetivo: fm.objetivo || null },
     rag: { nivel, label, frase }, dims, avance, hitos, kpis, riesgos, decisiones,
     adaptativo: { tipoLabel: tipo, notaPie }, modo,
   };

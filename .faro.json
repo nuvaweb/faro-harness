@@ -55,6 +55,7 @@
         ],
         "tests": [
           "test/cambio-ligado-a-su-decision.test.mjs",
+          "test/sin-departamento.test.mjs",
           "test/cambio-ligado-a-su-issue.test.mjs",
           "test/cerrar-fase.test.mjs",
           "test/cerrar-fase-comando.test.mjs",

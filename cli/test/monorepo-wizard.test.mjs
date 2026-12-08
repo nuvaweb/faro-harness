@@ -17,6 +17,7 @@ const tmp = (pre) => fs.mkdtempSync(path.join(os.tmpdir(), pre));
 const git = (cwd, ...a) => execFileSync('git', ['-C', cwd, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
 // Repo recién generado: un solo commit, como el que deja /generate.
+// .faro.json con un `domain` heredado (versiones anteriores): ya no se escribe, pero se conserva tal cual.
 function repoNuevo() {
   const d = tmp('faro-mono-');
   git(d, 'init', '-q', '-b', 'develop');
@@ -79,12 +80,12 @@ test('validarIdApp: minúsculas, números y guiones; sin repetir', () => {
   assert.ok(validarIdApp('web', ['web']));
 });
 
-test('payloadMeta: naturaleza siempre; plantilla (clave del catálogo) solo en app única', () => {
+test('payloadMeta: naturaleza siempre; plantilla (clave del catálogo) solo en app única; nunca domain', () => {
   const unica = payloadMeta({ domain: 'ti', teams: ['t'], tags: [], naturaleza: 'worker', plantilla: 'tanstack-ui' });
   assert.equal(unica.naturaleza, 'worker');
   assert.equal(unica.plantilla, 'tanstack-ui');
-  assert.equal(unica.domain, 'ti');
-  const mono = payloadMeta({ domain: 'ti', naturaleza: 'worker', plantilla: null });
+  assert.equal('domain' in unica, false, 'el área/departamento ya no se escribe');
+  const mono = payloadMeta({ naturaleza: 'worker', plantilla: null });
   assert.equal(mono.naturaleza, 'worker');
   assert.equal('plantilla' in mono, false);
   assert.deepEqual(mono.teams, []);
@@ -92,9 +93,11 @@ test('payloadMeta: naturaleza siempre; plantilla (clave del catálogo) solo en a
 
 test('fusionarMeta: el .faro.json que trae el template se COMPLETA, no se ignora', () => {
   const previa = { teams: ['ia', 'web'] };
-  const m = fusionarMeta(previa, payloadMeta({ domain: 'ti', teams: [], tags: [], naturaleza: 'worker', plantilla: null }));
-  assert.equal(m.domain, 'ti');
+  const m = fusionarMeta(previa, payloadMeta({ teams: [], tags: [], naturaleza: 'worker', plantilla: null }));
+  assert.equal('domain' in m, false);
   assert.equal(m.naturaleza, 'worker');
+  // Un `domain` heredado en el .faro.json previo se conserva sin tocar (ni se valida ni se reescribe).
+  assert.equal(fusionarMeta({ domain: 'viejo' }, payloadMeta({ naturaleza: 'worker' })).domain, 'viejo');
   assert.deepEqual(m.teams, ['ia', 'web']);   // vacío en el alta no borra lo que ya había
   assert.deepEqual(fusionarMeta(null, { domain: 'ti', teams: ['x'] }), { domain: 'ti', teams: ['x'] });
   assert.deepEqual(fusionarMeta({ teams: ['a'] }, { teams: ['b'] }).teams, ['b']);

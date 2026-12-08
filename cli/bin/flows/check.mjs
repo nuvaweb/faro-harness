@@ -207,12 +207,12 @@ async function flujoCheck(auth, org, cfg, catalogo, esOwner, ctx = null) {
       const pr = await ctx.forja.proteger(host, auth.token, rutaRepo, principal);
       if (pr.ok) { arreglos++; item('ok', `${principal} protegida`, 'nadie empuja directo; la fusión es de Maintainer+'); }
       else item('aviso', `${principal} protegida`, `no pude (HTTP ${pr.status}): hace falta nivel Maintainer`);
-      const metaCls = leerMetaRepo(destino) || {};
-      if (metaCls.domain) {
+      // Topics: faro + nat-*. El área/departamento ya no se clasifica: un dom-* existente se conserva
+      // (como cualquier otro topic ajeno) y un `domain` en .faro.json se ignora — ni se exige ni se reescribe.
+      {
         const actuales = await ctx.forja.topics(host, auth.token, rutaRepo);
         const conservados = actuales.filter((x) => !x.startsWith('ent-') && !x.startsWith('nat-'));
-        const deseados = new Set([...conservados, 'faro', `dom-${metaCls.domain}`, `nat-${naturaleza}`]);
-        if (metaCls.domain === 'innovacion') deseados.add('innovacion');
+        const deseados = new Set([...conservados, 'faro', `nat-${naturaleza}`]);
         const faltan = [...deseados].filter((x) => !actuales.includes(x));
         const obsoletos = actuales.filter((x) => x.startsWith('ent-') || (x.startsWith('nat-') && x !== `nat-${naturaleza}`));
         if (faltan.length || obsoletos.length) {
@@ -220,7 +220,7 @@ async function flujoCheck(auth, org, cfg, catalogo, esOwner, ctx = null) {
           if (rt.ok) { arreglos++; item('ok', 'topics', `${faltan.length ? `+${faltan.join(', ')}` : 'al día'}${obsoletos.length ? ` · quitados obsoletos: ${obsoletos.join(', ')}` : ''}`); }
           else item('aviso', 'topics', 'no pude aplicarlos (¿nivel Maintainer?)');
         } else item('ok', 'topics', 'al día');
-      } else item('aviso', 'clasificación', 'sin domain en .faro.json (usa adoptar)');
+      }
       say(`  ${C.d}Equipo: los miembros del grupo ${orgSrv} heredan el acceso (en GitLab no hay teams).${C.x}`);
     }
   }
@@ -271,17 +271,16 @@ async function flujoCheck(auth, org, cfg, catalogo, esOwner, ctx = null) {
 
       // GitHub: clasificación y config (idempotente — pone al día repos creados antes de estos cambios).
       const metaCls = leerMetaRepo(destino) || {};   // .faro.json (o el legado, que check migra por rename)
-      const dom = metaCls.domain;
-      if (dom) {
+      {
         const infoTopics = await gh(auth.token, `/repos/${orgSrv}/${repoSrv}/topics`);
         const actuales = (infoTopics.ok && infoTopics.body && infoTopics.body.names) || [];
-        // Set deseado: faro + dom-* + nat-* (+ innovacion). Descartamos los ent-* obsoletos (modelo viejo).
+        // Set deseado: faro + nat-*. Descartamos los ent-* obsoletos (modelo viejo). El área/departamento
+        // ya no se clasifica: un dom-* existente se conserva y un `domain` en .faro.json se ignora.
         // Los nat-* tambien se RECALCULAN: la naturaleza se deriva del disco en cada check (un repo
         // documental que gana codigo pasa a app/worker SIN re-adoptar — mismo repo, mismo template),
         // asi que conservar el nat-* viejo dejaria dos etiquetas contradictorias. Solo queda la vigente.
         const conservados = actuales.filter((t) => !t.startsWith('ent-') && !t.startsWith('nat-'));
-        const deseados = new Set([...conservados, 'faro', `dom-${dom}`, `nat-${naturaleza}`]);
-        if (dom === 'innovacion') deseados.add('innovacion');
+        const deseados = new Set([...conservados, 'faro', `nat-${naturaleza}`]);
         const obsoletos = actuales.filter((t) => t.startsWith('ent-') || (t.startsWith('nat-') && t !== `nat-${naturaleza}`));
         const faltan = [...deseados].filter((t) => !actuales.includes(t));
         if (faltan.length || obsoletos.length) {
@@ -290,9 +289,9 @@ async function flujoCheck(auth, org, cfg, catalogo, esOwner, ctx = null) {
           item('ok', 'topics', `${faltan.length ? `+${faltan.join(', ')}` : 'al día'}${obsoletos.length ? ` · quitados obsoletos: ${obsoletos.join(', ')}` : ''}`);
         } else item('ok', 'topics', 'al día');
         const nat = catalogo.naturalezas[naturaleza] || catalogo.naturalezas.documental;
-        await aplicarConfigRepo(auth, orgSrv, repoSrv, { descripcion: `${repoSrv} · ${nat.etiqueta} · dom-${dom}` });
+        await aplicarConfigRepo(auth, orgSrv, repoSrv, { descripcion: `${repoSrv} · ${nat.etiqueta}` });
         arreglos++;
-      } else item('aviso', 'clasificación', 'sin domain en .faro.json (usa adoptar)');
+      }
       // teams de .faro.json: el 'auth' del plugin los sobrescribe con los del USUARIO; mandan los del REPO.
       try {
         const reales = await teamsDeRepo(auth, orgSrv, repoSrv, { slugs: true });

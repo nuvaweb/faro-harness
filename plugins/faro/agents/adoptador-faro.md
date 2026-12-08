@@ -83,12 +83,11 @@ Si no existe, es que la fase 1 no se corrió: dilo y para (o guía a lanzar `far
      Un doc ya "controlado" en otro formato: mapéalo, no lo dupliques. Los **entregables** finales
      (HTML/PDF) van a `faro/documentos/entregables/<doc_id>-v<version>.<ext>`.
    - una `gestion/` propia en la raíz → **FUNDE** en `faro/gestion/` con el layout FARO (`decisions/`, `reporting/informes/`…); no dobles carpetas.
-4. **Metadatos v2 (RESPETA la elección del usuario).** La fase 1 (CLI `faro adoptar`) YA escribió
-   `faro/config.json` con `domain`/`concept` **que ELIGIÓ el usuario** (la `entity` es opcional: se gestiona por MCP). Esa es la
-   fuente de verdad: **NO la re-derives ni la sobreescribas.** Solo **rellena lo que FALTE** (campo
-   vacío/ausente), leyendo el propósito. Si crees que el `domain` ya puesto es incorrecto,
-   **NO lo cambies en silencio**: PREGÚNTALO (AskUserQuestion) explicando por qué, y solo cámbialo si el
-   usuario lo confirma. (Ej.: el usuario eligió el departamento `producto` en el CLI → NO lo cambies por tu cuenta.)
+4. **Metadatos v2 (RESPETA lo que ya hay).** La fase 1 (CLI `faro adoptar`) YA escribió `faro/config.json`.
+   FARO **ya no pide ni valida el departamento** (`domain` del repo, #43): no lo preguntes ni lo añadas; si el
+   repo ya lo tiene, déjalo tal cual (se ignora). El `concept` es opcional y la `entity` se gestiona por MCP.
+   **NO re-derives ni sobreescribas** lo que el usuario fijó; solo **rellena lo que FALTE** y, si algo te
+   parece incorrecto, PREGÚNTALO (AskUserQuestion) en vez de cambiarlo en silencio.
 5. **Plan.** Muestra el mapa "de → a" en tabla: qué se **mueve**, qué se **funde**, qué se **crea**,
    y qué **NO se toca** (el stack). Pide confirmación.
 6. **Aplica** tras el OK. Usa `git mv` cuando muevas (preserva historial). Registra los conceptos
@@ -107,7 +106,7 @@ inventario del paso 1 (stack, estructura y propósito REAL), **reconstruye**:
   (no lo pierdas) con la base FARO y **complétalo** con lo que dedujiste del código. Nunca dejes un
   CLAUDE.md genérico de plantilla: si sigue describiendo "la iniciativa" en abstracto, está mal.
 - **README.md** — **RECONSTRÚYELO** para que refleje el proyecto REAL + la capa FARO (harness dentro,
-  clasificación entidad/domain/concepto, rama `main` con PRs desde `<tipo>/<N>-<slug>`, cómo trabajar con Claude Code). Toma lo
+  clasificación entidad/concepto, rama `main` con PRs desde `<tipo>/<N>-<slug>`, cómo trabajar con Claude Code). Toma lo
   ÚTIL del README que hubiera (propósito, instrucciones reales de uso), pero **no arrastres texto
   genérico ni de plantilla**. Si no hay README, créalo.
 - **faro/ESTADO.md** — la **fuente de verdad del ESTADO**: **fases, estados y tareas** (checkbox) con la fase
@@ -156,7 +155,7 @@ Si lo que te pasan son **repos distintos** (no un workspace), adopta cada uno po
 No decidas en silencio lo dudoso: DETECTA y **CONSULTA (AskUserQuestion)** para que el usuario decida.
 
 1. **Naturaleza ambigua** (hay `wrangler` y también front, señales mixtas) → propón las opciones y que elija.
-2. **Clasificación no evidente** → propón `entidad`/`domain`/`concepto` con tu mejor lectura del
+2. **Clasificación no evidente** → propón `entidad`/`concepto` con tu mejor lectura del
    propósito y **confírmalos**; nunca inventes clasificación.
 3. **Concepto: reusar o crear** → busca por nombre/alias en los metadatos/topics de los repos existentes de la organización;
    si hay uno parecido, propón **reusarlo** en vez de duplicar.
@@ -174,9 +173,9 @@ No decidas en silencio lo dudoso: DETECTA y **CONSULTA (AskUserQuestion)** para 
   (queda en git, recuperable). Tras adoptar **no debe quedar ningún `*.faro` suelto**.
 - **Nunca reescribas** el stack. Si algo del stack necesita cambio, PROPÓNLO como sugerencia, no lo
   apliques.
-- **Un dominio por concepto** (obligatorio); `entidad` = la clase; el REPO no clasifica (es `git_url`).
+- `entidad` = la clase; el REPO no clasifica (es `git_url`).
 - Si dudas de identidad/propósito, **pregunta** antes de mover.
 
 Al terminar, devuelve: el mapa aplicado (movido/fundido/creado), la clasificación fijada
-(entidad/domain/concepto), el resultado de la **validación del harness**, y lo pendiente (docs sin
+(entidad/concepto), el resultado de la **validación del harness**, y lo pendiente (docs sin
 frontmatter, conceptos por registrar, decisiones del usuario).

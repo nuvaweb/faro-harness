@@ -139,8 +139,9 @@ function diagnosticarEstructura(destino) {
   out.push({ id: 'mcp', etiqueta: 'MCP', estado: 'ok', detalle: 'lo provee el plugin (mcpServers del manifest)' });
   let clasOk = false, clasDet = `${REPO_META} ausente (usa adoptar)`;
   const metaD = leerMetaRepo(destino);
-  if (metaD) { clasOk = !!metaD.domain; clasDet = clasOk ? `dom-${metaD.domain}` : 'incompleto (falta domain)'; }
-  out.push({ id: 'clasificacion', etiqueta: 'Clasificación (domain)', estado: clasOk ? 'ok' : 'aviso', detalle: clasDet });
+  // El área/departamento ya no se exige: un `domain` heredado en el metadato se ignora (no es un fallo).
+  if (metaD) { clasOk = true; clasDet = metaD.naturaleza ? `nat-${metaD.naturaleza}` : `${REPO_META} presente`; }
+  out.push({ id: 'clasificacion', etiqueta: 'Clasificación', estado: clasOk ? 'ok' : 'aviso', detalle: clasDet });
   return out;
 }
 
@@ -300,22 +301,22 @@ async function finalizarLocal(auth, org, repoName, baseDir, destino, meta, ctx =
     spin(`Clonado en ${destino}`);
     await configurarRemotoSeamless(destino, org, repoName, auth, ctx);   // remoto listo (SSH/gh/https limpio), sin token en .git/config; NO configura SSH de otra cuenta
     estamparIdentidad(destino, auth, perfil);                  // identidad del LOGIN (usuario/correo) al git config local -> telemetria coherente
-    // Clasificación (solo al CREAR): domain (+ teams, tags), lo que el harness LEE. La ENTIDAD la
-    // clasifica el harness dentro del template, no este CLI.
+    // Clasificación (solo al CREAR): naturaleza (+ teams, tags), lo que el harness LEE. Ni la ENTIDAD
+    // (la clasifica el harness dentro del template) ni el área/departamento (no se pregunta).
     // Metadato + clasificacion: depende del template y PUEDE fallar (no bloquea).
     let nuevoMeta = false;
     if (meta && meta.template) {
       try {
-        // 'tags' = la válvula de FLEXIBILIDAD (lo que no encaja en el eje fijo domain).
+        // 'tags' = la válvula de FLEXIBILIDAD (lo que no encaja en el eje fijo de la naturaleza).
         // teams = team(s) del REPO (para atribuir metricas; el harness lo lee). naturaleza siempre;
         // plantilla (clave del catalogo) solo en app unica — en monorepo cada app registra la suya.
         const payload = payloadMeta({
-          domain: meta.domain, teams: meta.teams, tags: meta.tags, naturaleza: meta.naturaleza,
+          teams: meta.teams, tags: meta.tags, naturaleza: meta.naturaleza,
           plantilla: meta.monorepo ? null : meta.plantillaKey,
           validacion: meta.validacion || null,
         });
         // El template puede traer ya un .faro.json (p. ej. solo teams): se COMPLETA, no se deja como
-        // estaba — si no, el repo nacía sin domain ni naturaleza.
+        // estaba — si no, el repo nacía sin naturaleza.
         const previa = leerMetaRepo(destino);
         const fusion = fusionarMeta(previa, payload);
         nuevoMeta = JSON.stringify(fusion) !== JSON.stringify(previa);
