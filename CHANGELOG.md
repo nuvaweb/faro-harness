@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## 3.8.4 — 2026-12-08
+
+### Corregido
+- **Limpieza segura de worktrees** (#49):
+  - Ya no se borra un worktree que tenga **ficheros ignorados que no se regeneran** (un `.env`, un `.dev.vars`, datos locales): `git worktree remove` los borraba en silencio. El motivo los nombra. Los regenerables (`node_modules`, `dist`, `build`, cachés, entornos de Python, logs…) no frenan
+  - Al quitar un worktree integrado se borra también su **rama local** (`-d`; tras squash se vuelve a comprobar la integración antes de `-D`). Nunca la rama base
+  - El motivo de cada worktree que se queda dice qué le falta: `rama sin integrar en main, sin publicar` o `N commits por publicar`
+
 ## 3.8.3 — 2026-12-08
 
 ### Cambiado

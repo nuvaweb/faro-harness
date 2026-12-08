@@ -13,6 +13,12 @@
 // por su rama (<tipo>/<N>-<slug>): se listan siempre y solo se borran con `worktrees --limpiar` explicito, con las
 // mismas reglas. Un worktree fuera de .claude/worktrees/ que no sigue la convencion no se toca nunca.
 //
+// IGNORADOS (#49): `git worktree remove` sin --force borra en silencio los ficheros IGNORADOS (no cuentan como
+// "sin guardar"). Un .env, un .dev.vars o datos locales se perderian: si el worktree tiene ignorados que NO se
+// regeneran, no se borra y el motivo los nombra. Los regenerables (dependencias, builds, caches, logs) no frenan.
+// Al quitar uno integrado se borra tambien su rama local (ya esta en la base) y el motivo de un pendiente dice
+// que le falta: integrar, publicar (sin upstream o con commits por delante) o rescatar sus ignorados.
+//
 // SEGURIDAD: git con argumentos fijos (execFile, sin shell); `git worktree remove` SIN --force, asi que git
 // mismo se niega si hubiera algo sin guardar; los mensajes llevan solo el nombre de la carpeta del worktree.
 'use strict';
@@ -87,6 +93,33 @@ function ultimaActividad(ruta) {
   return t || Date.now();
 }
 
+// Ignorados que se REGENERAN solos (instalar, compilar, volver a ejecutar): perderlos no cuesta trabajo.
+const REGENERABLES = new Set(['node_modules', 'bower_components', 'jspm_packages', 'vendor', 'dist', 'build', 'out', 'target',
+  '.cache', '.parcel-cache', '.turbo', '.next', '.nuxt', '.output', '.svelte-kit', '.astro', '.wrangler', '.vercel', '.netlify',
+  '.angular', '.expo', '.gradle', '.terraform', 'coverage', '.nyc_output', '__pycache__', '.pytest_cache', '.mypy_cache',
+  '.ruff_cache', '.tox', '.venv', 'venv', '.eggs', '.ipynb_checkpoints', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const EXT_REGENERABLE = /\.(log|pyc|pyo|tsbuildinfo|class|o|obj)$/i;
+function regenerable(rel) {
+  const partes = rel.replace(/\\/g, '/').replace(/\/$/, '').split('/');
+  return partes.some((p) => REGENERABLES.has(p) || /\.egg-info$/.test(p)) || EXT_REGENERABLE.test(partes[partes.length - 1]);
+}
+/** Ignorados del worktree que se perderian al borrarlo (rutas relativas). null si git no pudo decirlo (ante la duda, no borrar). */
+function ignoradosValiosos(ruta) {
+  let txt;
+  try { txt = git(ruta, ['status', '--ignored', '--porcelain', '--untracked-files=normal']); } catch { return null; }
+  return txt.split(/\r?\n/).filter((l) => l.startsWith('!! ')).map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter((r) => r && !regenerable(r));
+}
+// Que le falta a una rama para no depender de este disco: sin upstream o con commits por delante.
+function publicacion(cwd, rama) {
+  if (!rama) return '';
+  let up;
+  try { up = git(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${rama}@{upstream}`]); } catch { return 'sin publicar'; }
+  try {
+    const n = Number(git(cwd, ['rev-list', '--count', `${up}..refs/heads/${rama}`]));
+    return n > 0 ? `${n} commit${n === 1 ? '' : 's'} por publicar` : '';
+  } catch { return ''; }
+}
+
 function dentroDe(carpeta, ruta) {
   const rel = path.relative(real(carpeta), real(ruta));
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
@@ -123,7 +156,14 @@ function clasificar(root, o = {}) {
       let sucio = true;
       try { sucio = git(e.ruta, ['status', '--porcelain']) !== ''; } catch {}
       if (sucio) motivo = 'cambios sin guardar';
-      else if (!base || !e.head || !integrado(principal, base, e.head)) motivo = base ? `rama sin integrar en ${base}` : 'sin rama base con la que comparar';
+      else if (!base || !e.head || !integrado(principal, base, e.head)) {
+        const pub = base ? publicacion(principal, e.rama) : '';
+        motivo = base ? `rama sin integrar en ${base}${pub ? `, ${pub}` : ''}` : 'sin rama base con la que comparar';
+      } else {
+        const ign = ignoradosValiosos(e.ruta);
+        if (ign === null) motivo = 'no pude comprobar sus ficheros ignorados';
+        else if (ign.length) motivo = `ficheros ignorados que se perderian: ${ign.slice(0, 3).join(', ')}${ign.length > 3 ? ` y ${ign.length - 3} mas` : ''} (rescatalos o borralos a mano)`;
+      }
     }
     return { nombre, ruta: e.ruta, rama: e.rama, externo, motivo };
   });
@@ -143,10 +183,23 @@ function barrer(root, opts = {}) {
     if (w.externo && !opts.externos) continue;
     if (w.motivo) { pendientes.push(w); continue; }
     try { git(principal, ['worktree', 'remove', w.ruta]); borrados.push(w.nombre); }   // sin --force: git se niega si hubiera algo
-    catch { pendientes.push({ ...w, motivo: 'git no pudo borrarlo (en uso por otro proceso?)' }); }
+    catch { pendientes.push({ ...w, motivo: 'git no pudo borrarlo (en uso por otro proceso?)' }); continue; }
+    borrarRamaIntegrada(principal, w.rama);
   }
   ok(principal, ['worktree', 'prune']);
   return { borrados, pendientes };
+}
+
+// La rama de un worktree recien quitado, si su contenido ya esta en la base. `-d` basta tras un merge normal; tras
+// squash/rebase git no lo ve fusionado y se vuelve a comprobar con integrado() antes de `-D`. Nunca la base, ni
+// una rama que siga abierta en otro worktree (git se negaria igualmente).
+function borrarRamaIntegrada(principal, rama) {
+  if (!rama) return;
+  const base = baseDe(principal);
+  if (!base || rama === base || require('./flujo.js').basesCandidatas(principal).includes(rama)) return;
+  if (ok(principal, ['branch', '-d', rama])) return;
+  let head; try { head = git(principal, ['rev-parse', '--verify', '--quiet', `refs/heads/${rama}`]); } catch { return; }
+  if (integrado(principal, base, head)) ok(principal, ['branch', '-D', rama]);
 }
 
 /** Barrido de arranque de sesion: borra lo seguro y devuelve el aviso de lo que queda ('' si nada). Nunca lanza. */
@@ -197,4 +250,4 @@ function cli(argv, { root, out = (t) => console.log(t) } = {}) {
   return 0;
 }
 
-module.exports = { CARPETA, LINEA_IGNORE, entradas, clasificar, barrer, avisoCorto, gitignoreFalta, asegurarGitignore, cli };
+module.exports = { CARPETA, LINEA_IGNORE, entradas, clasificar, barrer, regenerable, ignoradosValiosos, avisoCorto, gitignoreFalta, asegurarGitignore, cli };
