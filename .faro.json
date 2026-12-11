@@ -25,7 +25,8 @@
           "plugins/faro/hooks/lib/ficha.js",
           "plugins/faro/hooks/lib/tarea-sync.js",
           "plugins/faro/hooks/lib/campos-issue.js",
-          "plugins/faro/hooks/lib/flag-hito.js"
+          "plugins/faro/hooks/lib/flag-hito.js",
+          "plugins/faro/hooks/lib/asignado.js"
         ],
         "tests": [
           "test/tarea-cableado.test.mjs",
@@ -42,7 +43,8 @@
           "test/tareas-locales-sync.test.mjs",
           "test/campos-issue.test.mjs",
           "test/anclar-con-hito.test.mjs",
-          "test/refs-en-cuerpo-ancla.test.mjs"
+          "test/refs-en-cuerpo-ancla.test.mjs",
+          "test/asignar-sin-asignado.test.mjs"
         ]
       },
       "ciclo-spec": {
