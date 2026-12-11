@@ -1427,10 +1427,13 @@ function avisoTestsPorDominio() {
 function senalesDeSalud(una) {
   const a = atomicoLines(); const c = grafoLines();
   const num = (l) => { const m = String(l[0] || '').match(/:\s*(\d+)/); return m ? Number(m[1]) : 0; };
-  const ruta = rutaObservado().replace(/observado-/, 'senales-');
+  // Carpeta del usuario (no el temporal compartido): una cache sembrada podria callar avisos.
+  const dirU = process.env.CLAUDE_PLUGIN_DATA || path.join(require('os').homedir(), '.cache', 'faro');
+  try { fs.mkdirSync(dirU, { recursive: true, mode: 0o700 }); } catch { /* se intenta escribir igual */ }
+  const ruta = path.join(dirU, `senales-${(forgeInfo().path || ROOT).replace(/[^\w.-]+/g, '-')}.json`);
   let previo = null; try { previo = JSON.parse(fs.readFileSync(ruta, 'utf8')); } catch { previo = null; }
   const r = contextoMod().senalesQueEmpeoran(previo, { atomicidad: num(a), ciclos: num(c) });
-  try { require('./lib/json-seguro.js').escribirJsonAtomico(ruta, r.guardar, 0o644); } catch { /* sin cache: se repite */ }
+  try { require('./lib/json-seguro.js').escribirJsonAtomico(ruta, r.guardar, 0o600); } catch { /* sin cache: se repite */ }
   return [...(r.mostrar.includes('atomicidad') ? una(a, 320) : []), ...(r.mostrar.includes('ciclos') ? una(c, 320) : [])];
 }
 
