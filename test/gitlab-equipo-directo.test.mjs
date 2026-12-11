@@ -102,13 +102,29 @@ test('approvers: si no hay nadie con nivel suficiente, la lista sale vacia y se 
   assert.deepStrictEqual(i.logins, []); assert.strictEqual(i.via, 'nadie');
 });
 
-test('asignar-tarea: a un HEREDADO se niega y dice como incorporarlo al equipo', async () => {
-  const ll = apiFalsa(rutas([BOT]));
+// #58: GitLab permite asignar a un heredado del grupo. Antes se negaba y bloqueaba a los agentes.
+const CREAR = [R(/^projects\/g%2Fp\/labels\?/, () => ({ status: 200, body: [] })),
+  R(/^projects\/g%2Fp\/labels$/, (_m, b) => ({ status: 201, body: { name: b.name } }), 'POST'),
+  R(/^projects\/g%2Fp\/issues$/, () => ({ status: 201, body: { iid: 7, web_url: 'u' } }), 'POST')];
+
+test('asignar-tarea: a un HEREDADO se le asigna y se avisa de como incorporarlo al equipo (#58)', async () => {
+  const ll = apiFalsa([...rutas([BOT]), ...CREAR]);
   const a = await adaptador();
   const r = await correr(a.cmdAsignarTarea, ['asignar-tarea', 'T', 'miguel.lopezm-x', '--tipo', 'bug']);
-  assert.match(r.out, /tiene acceso HEREDADO .*NO es del equipo/s, r.out);
+  assert.match(r.out, /Tarea #7 asignada a miguel\.lopezm-x/, r.out);
+  assert.match(r.out, /HEREDADO del grupo/);
   assert.match(r.out, /miembro anadir miguel\.lopezm-x developer/);
-  assert.ok(!ll.some((c) => c.metodo === 'POST' && /issues$/.test(c.ruta)), 'no debe crear la tarea');
+  const post = ll.find((c) => c.metodo === 'POST' && /issues$/.test(c.ruta));
+  assert.ok(post && post.body.assignee_ids.length === 1, 'crea la tarea asignada');
+});
+
+test("asignar-tarea: '-' crea la tarea SIN asignado (#58)", async () => {
+  const ll = apiFalsa([...rutas([BOT]), ...CREAR]);
+  const a = await adaptador();
+  const r = await correr(a.cmdAsignarTarea, ['asignar-tarea', 'T', '-', '--tipo', 'bug']);
+  assert.match(r.out, /Tarea #7 creada SIN asignar/, r.out);
+  const post = ll.find((c) => c.metodo === 'POST' && /issues$/.test(c.ruta));
+  assert.ok(post && !('assignee_ids' in post.body), 'sin assignee_ids');
 });
 
 test('asignar-tarea: a un DIRECTO del equipo si se asigna', async () => {

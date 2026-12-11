@@ -82,7 +82,9 @@ module.exports = function (g) {
       const mR = raw[i].match(/^--repo=(.*)$/); if (mR) { repoArg = mR[1].trim(); continue; }
       argv.push(raw[i]);
     }
-    const titulo = argv[0], quien = (argv[1] || '').replace(/^@/, ''), slug = argv[2] || '', cuerpo = argv[3] || '';
+    // '-' / 'nadie' / --sin-asignar: issue SIN asignado (#58).
+    const asig = require('./asignado.js').extraerAsignado(argv);
+    const titulo = asig.argv[0], quien = asig.quien, sinAsignar = asig.sinAsignar, slug = asig.argv[2] || '', cuerpo = asig.argv[3] || '';
     const cat = labelsCatalogo();
     const esTransversal = (l) => l && l.transversal === true;
     const tipos = cat.filter((l) => !esTransversal(l));
@@ -110,7 +112,7 @@ module.exports = function (g) {
    checkboxes en su cuerpo y se marcan segun avanza el trabajo, sin rama ni issue propios.
      asignar-tarea "Personalizacion e identidad" fer --tipo tarea --hito 1 \\
        --subtarea "Marca y colores" --subtarea "Traducciones es/en/pt-BR" --subtarea "Favicon"`;
-    if (!titulo || !quien) { console.log(uso); process.exit(1); }
+    if (!titulo || (!quien && !sinAsignar)) { console.log(`${uso}\n${require('./asignado.js').AYUDA}`); process.exit(1); }
     // LABEL OBLIGATORIO: sin --tipo (o con un tipo invalido) NO se crea el issue. Si dudas, el agente
     // debe preguntar al usuario (AskUserQuestion) y reintentar con el tipo elegido.
     if (!tipo) { console.log(`FALTA --tipo: todo issue DEBE llevar un label.\n${uso}`); process.exit(1); }
@@ -253,7 +255,7 @@ module.exports = function (g) {
     const R = ajeno || ghRepo();
     if (!R) { console.log('No detecto el repo remoto (origin).'); return; }
     let existe, equipoMsg;
-    if (ajeno) {
+    if (sinAsignar) { existe = true; equipoMsg = ''; } else if (ajeno) {
       // Asignable en ESE repo (204), no en el de la sesion.
       const ra = await ghApi(`repos/${R.org}/${R.repo}/assignees/${encodeURIComponent(quien)}`);
       if (ra.sinToken) { console.log('SIN_TOKEN: conectate con  node .claude/hooks/harness.js auth.'); return; }
@@ -343,7 +345,7 @@ module.exports = function (g) {
       if (n) labels.push(n);
       else console.log(`⚠ No pude crear/resolver la etiqueta 'app:${appDef.id}' (¿permiso de labels?); el issue se crea sin ella.`);
     }
-    const body = { title: titulo, body: cuerpoFull, assignees: [quien], labels };
+    const body = { title: titulo, body: cuerpoFull, assignees: sinAsignar ? [] : [quien], labels };
     if (hitoNumero != null) body.milestone = hitoNumero;
     // Tambien en un repo ajeno (#213): el control de alcance lo limita a la misma organizacion.
     const tf = await tipoForja(R.org, tipo);
@@ -369,7 +371,7 @@ module.exports = function (g) {
     if (r.sinToken) { console.log('SIN_TOKEN: conectate con  node .claude/hooks/harness.js auth.'); return; }
     const j = r.body || {};
     if (!(r.ok && j.number)) { console.log(`No pude crear la tarea (HTTP ${r.status})${j.message ? `: ${j.message}` : ''}.`); return; }
-    console.log(`✅ Tarea #${j.number} asignada a ${quien} · tipo: ${tipo}${extraDefs.length ? ` · ${extraDefs.map((d) => d.slug).join(', ')}` : ''}${appDefs.length ? ` · ${appDefs.map((x) => `app:${x.id}`).join(', ')}` : ''} — ${j.html_url}\n   Le llega un email de aviso ("se te ha asignado una tarea"). (En GitHub, una Tarea es un "Issue".)`);
+    console.log(`✅ Tarea #${j.number} ${sinAsignar ? 'creada SIN asignar' : `asignada a ${quien}`} · tipo: ${tipo}${extraDefs.length ? ` · ${extraDefs.map((d) => d.slug).join(', ')}` : ''}${appDefs.length ? ` · ${appDefs.map((x) => `app:${x.id}`).join(', ')}` : ''} — ${j.html_url}\n   Le llega un email de aviso ("se te ha asignado una tarea"). (En GitHub, una Tarea es un "Issue".)`);
     const epica = planificacion ? planificacion.lineaEpica(j.milestone) : '';
     if (epica) console.log(`   ${epica}`);
     // Los valores de los campos se escriben DESPUES de crear el issue (la API no los admite en el POST).

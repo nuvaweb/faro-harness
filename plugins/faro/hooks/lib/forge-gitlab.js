@@ -174,11 +174,12 @@ module.exports = function (ctx) {
       const mA = raw[i].match(/^--app=(.+)$/); if (mA) { (appArg = appArg || []).push(mA[1].trim()); continue; }
       argv.push(raw[i]);
     }
-    const titulo = argv[0], quien = (argv[1] || '').replace(/^@/, ''), slug = argv[2] || '', cuerpo = argv[3] || '';
+    const asig = require('./asignado.js').extraerAsignado(argv), pos = asig.argv; // '-'/--sin-asignar: SIN asignado (#58)
+    const titulo = pos[0], quien = asig.quien, sinAsignar = asig.sinAsignar, slug = pos[2] || '', cuerpo = pos[3] || '';
     const cat = labelsCatalogo();
     const tipos = cat.filter((l) => !l.transversal);
-    const uso = `Uso: node .claude/hooks/harness.js asignar-tarea "<titulo>" <usuario> [<slug-del-change>] ["<cuerpo>"] --tipo <tipo> [--extra <slug[,slug]>] [--app <app[,app]>] [--hito <N|backlog|titulo>] [--estimacion 2h] [--vence AAAA-MM-DD] [--peso N] [--bloqueada-por <N>]\n   Tipos: ${tipos.map((l) => l.slug).join(' · ')}`;
-    if (!titulo || !quien) { console.log(uso); process.exit(1); }
+    const uso = `Uso: node .claude/hooks/harness.js asignar-tarea "<titulo>" <usuario> [<slug-del-change>] ["<cuerpo>"] --tipo <tipo> [--extra <slug[,slug]>] [--app <app[,app]>] [--hito <N|backlog|titulo>] [--estimacion 2h] [--vence AAAA-MM-DD] [--peso N] [--bloqueada-por <N>]\n${require('./asignado.js').AYUDA}\n   Tipos: ${tipos.map((l) => l.slug).join(' · ')}`;
+    if (!titulo || (!quien && !sinAsignar)) { console.log(uso); process.exit(1); }
     if (!tipo) { console.log(`FALTA --tipo: toda tarea lleva etiqueta de tipo.\n${uso}`); process.exit(1); }
     const def = tipos.find((l) => l.slug === tipo);
     if (cat.length && !def) { console.log(`Tipo '${tipo}' no esta en el catalogo.\n${uso}`); process.exit(1); }
@@ -193,20 +194,20 @@ module.exports = function (ctx) {
       const av = af.avisoSinApp(ROOT, [], { schema: esquema });
       if (av) console.log(av);
     }
-    const u = await usuarioPorLogin(quien);
-    if (!u) {
+    let u = sinAsignar ? null : await usuarioPorLogin(quien);
+    let avisoHeredado = null;
+    if (!u && !sinAsignar) {
       const r = await api('user'); if (r.sinToken) { console.log(SIN_TOKEN()); process.exit(2); }
-      // Distinguir "no existe" de "tiene acceso pero no es del equipo": el segundo caso tiene arreglo.
+      // Acceso HEREDADO del grupo (#58): GitLab permite asignarle la incidencia -> se asigna y se avisa.
       const h = (await heredados()).find((c) => c.login.toLowerCase() === String(quien).toLowerCase());
       if (h) {
-        console.log(`⚠ '${quien}' tiene acceso HEREDADO del grupo, pero NO es del equipo de este proyecto. NO asigno.`);
-        console.log(`   Si va a trabajar aqui, anadelo primero:  node .claude/hooks/harness.js miembro anadir ${h.login} developer`);
+        u = h; avisoHeredado = `   ⓘ '${h.login}' tiene acceso HEREDADO del grupo (no es miembro directo). Si va a trabajar aqui de forma estable: node .claude/hooks/harness.js miembro anadir ${h.login} developer`;
       } else {
         const eq = (await collaborators()).filter((c) => !esRobot(c.login));
         console.log(`⚠ '${quien}' no es miembro del proyecto. NO asigno.`);
         console.log(eq.length ? `   Equipo actual: ${eq.map((c) => c.login).join(' · ')}` : `   Este proyecto no tiene equipo todavia: harness.js miembro anadir <usuario> developer`);
+        return;
       }
-      return;
     }
     const labels = [];
     const l1 = def ? await resolverLabel(def) : null;
@@ -222,9 +223,11 @@ module.exports = function (ctx) {
     // 'entrada' (reporte): va SIN hito, a la bandeja de entrada, hasta el triaje (#84). Igual que en GitHub.
     const nativo = await gestion.opcionesTarea({ ...opts, ciclo: (def && def.ciclo) || 'surge' });
     if (nativo.avisos.length) console.log(`   Aviso: ${nativo.avisos.join(' · ')}`);
-    const r = await api(`projects/${pid()}/issues`, { method: 'POST', body: { title: titulo, description: desc, assignee_ids: [u.id], labels: labels.join(','), ...nativo.body } });
+    const r = await api(`projects/${pid()}/issues`, { method: 'POST', body: { title: titulo, description: desc, ...(u ? { assignee_ids: [u.id] } : {}), labels: labels.join(','), ...nativo.body } });
     if (!r.ok || !r.body || !r.body.iid) { console.log(`No pude crear la tarea (HTTP ${r.status})${r.body && r.body.message ? `: ${JSON.stringify(r.body.message)}` : ''}.`); return; }
-    console.log(`✅ Tarea #${r.body.iid} asignada a ${quien} · tipo: ${tipo} — ${r.body.web_url}\n   Le llega aviso de GitLab. (En GitLab, una Tarea es una "incidencia".)`);
+    if (u) console.log(`✅ Tarea #${r.body.iid} asignada a ${u.login} · tipo: ${tipo} — ${r.body.web_url}\n   Le llega aviso de GitLab. (En GitLab, una Tarea es una "incidencia".)`);
+    else console.log(`✅ Tarea #${r.body.iid} creada SIN asignar · tipo: ${tipo} — ${r.body.web_url}\n   Quien la coja: asignatela en GitLab. (En GitLab, una Tarea es una "incidencia".)`);
+    if (avisoHeredado) console.log(avisoHeredado);
     const epica = planificacion ? planificacion.lineaEpica(r.body.milestone) : '';
     if (epica) console.log(`   ${epica}`);
     console.log(`   Al abrir la peticion de integracion, pon "Closes #${r.body.iid}" en la descripcion: se cierra sola al integrarse.`);
