@@ -99,6 +99,20 @@ test('asignar-tarea crea el issue con label nativo resuelto y el cuerpo apunta a
   assert.match(post.body.body, /gestion\/cambios\/changes\/mi-change\//, 'el specBase inyectado debe usarse, no un ctx inexistente');
 });
 
+test("#58: '-' y --sin-asignar crean el issue SIN asignado, sin mirar el equipo", async () => {
+  for (const argv of [['T', '-', 'mi-change', 'Cuerpo'], ['T', '--sin-asignar', 'mi-change', 'Cuerpo']]) {
+    const llamadas = apiFalsa([
+      R(/^repos\/org\/repo\/issues$/, (_m, b) => ({ status: 201, body: { number: 8, html_url: 'u', ...b } }), 'POST'),
+    ]);
+    const a = await adaptador();
+    const r = await correr(a.cmdAsignarTarea, ['asignar-tarea', ...argv, '--tipo', 'bug']);
+    assert.match(r.out, /✅ Tarea #8 creada SIN asignar · tipo: bug/, r.out);
+    const post = llamadas.find((c) => c.metodo === 'POST' && c.ruta === 'repos/org/repo/issues');
+    assert.deepStrictEqual(post.body.assignees, []);
+    assert.match(post.body.body, /changes\/mi-change\//, 'slug y cuerpo no se desplazan');
+  }
+});
+
 test('asignar-tarea con tipo NO nativo: crea el label faro:<slug> y lo aplica', async () => {
   const llamadas = apiFalsa([
     EQUIPO,

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.6 — 2026-12-11
+
+### Corregido
+- **`asignar-tarea` sin asignado y con miembros heredados** (#58). `-` (o `nadie`, o `--sin-asignar`) en lugar del login crea la tarea **sin asignar**, en GitHub y en GitLab, sin desplazar el slug ni el cuerpo. En GitLab, un usuario con acceso **heredado del grupo** ya no se rechaza: se le asigna (GitLab lo permite) y se avisa de cómo incorporarlo al equipo con `miembro anadir`. Lógica común en `lib/asignado.js`
+
 ## 3.8.5 — 2026-12-11
 
 ### Corregido
