@@ -258,15 +258,29 @@ module.exports = function (ctx) {
   }
   async function etiquetarPr(numero, pide = {}) {
     const R = ghRepo(); if (!R) return { ok: false, msg: 'sin remoto de GitHub' };
-    let etiquetas = Array.isArray(pide) ? pide : (pide.etiquetas || []);
-    if (!etiquetas.length && pide.tipo) {
+    let etiquetas = Array.isArray(pide) ? [...pide] : [...(pide.etiquetas || [])];
+    // #96: el tipo se SUMA a las demas, salvo que ya haya una etiqueta de tipo (la de la issue manda).
+    if (pide.tipo && !etiquetas.some((e) => require('./flujo.js').esEtiquetaDeTipo(e, labelsCatalogo()))) {
       const def = labelsCatalogo().find((l) => l.slug === pide.tipo);
       const n = def ? await resolverLabel(R.org, R.repo, def) : null;
-      if (n) etiquetas = [n];
+      if (n && !etiquetas.some((e) => e.toLowerCase() === n.toLowerCase())) etiquetas.push(n);
     }
     if (!numero || !etiquetas.length) return { ok: true, etiquetas: [] };
     const r = await ghApi(`repos/${R.org}/${R.repo}/issues/${numero}/labels`, { method: 'POST', body: { labels: etiquetas } });
     return r.ok ? { ok: true, etiquetas } : { ok: false, msg: (r.body && r.body.message) || `HTTP ${r.status}` };
+  }
+
+  // completarPr(numero, {hito}) -> {ok, asignado, hito, msg} (#96): la peticion queda asignada a quien la
+  // abre y en el hito de su issue, como la issue. Un PR es una issue para esta API (PATCH /issues/N).
+  async function completarPr(numero, { hito = null } = {}) {
+    const R = ghRepo(); if (!R || !numero) return { ok: false, msg: 'sin remoto de GitHub' };
+    const yo = (await ensureUser()) || {};
+    const body = {};
+    if (yo.login) body.assignees = [yo.login];
+    if (hito && hito.number != null) body.milestone = hito.number;
+    if (!Object.keys(body).length) return { ok: true, asignado: null, hito: null };
+    const r = await ghApi(`repos/${R.org}/${R.repo}/issues/${numero}`, { method: 'PATCH', body });
+    return r.ok ? { ok: true, asignado: yo.login || null, hito: body.milestone != null ? (hito.title || String(hito.number)) : null } : { ok: false, msg: (r.body && r.body.message) || `HTTP ${r.status}` };
   }
 
   // activarAutoMerge({numero, nodeId, metodo, titulo}) -> {ok, msg} (FARO 3.0). La peticion entra sola
@@ -466,5 +480,5 @@ module.exports = function (ctx) {
   // ghApi/ghRepo salen tambien hacia fuera: otros modulos (el planificador, los comandos de
   // tareas) LEEN la forja con el mismo token del harness.
   const contrato = require('./github-contrato.js')({ ghApi, ghRepo, ghToken, ghHost, ensureUser });
-  return { CRED, crearPr, activarAutoMerge, etiquetasIssue, etiquetarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
+  return { CRED, crearPr, activarAutoMerge, etiquetasIssue, etiquetarPr, completarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
 };

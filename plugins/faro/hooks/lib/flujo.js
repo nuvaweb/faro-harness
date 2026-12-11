@@ -141,12 +141,25 @@ function avisoRetirado(cmd, rama = DEFECTO.rama_principal) {
 // que con las issues (GitHub: 'bug'/'enhancement' nativas o 'faro:<slug>'; GitLab: 'tipo::<slug>').
 // Devuelve { etiquetas: [...] } (heredadas, nombres reales) o { tipo: '<slug>' }.
 const ETIQUETA_DE_TIPO = Object.freeze({ feat: 'requerimiento', fix: 'bug', perf: 'mejora', refactor: 'mejora', revert: 'bug', docs: 'documentacion', chore: 'tarea', test: 'tarea', ci: 'infra', build: 'infra', style: 'tarea' });
-function etiquetasDePeticion({ titulo = '', etiquetasIssue = [] } = {}) {
-  const propias = [...new Set((etiquetasIssue || []).map((e) => String(e || '').trim()).filter(Boolean))];
-  if (propias.length) return { etiquetas: propias };
+// #96: VARIAS etiquetas. Las de la issue + las pedidas (flujo.peticion.etiquetas y --etiqueta), sin repetir
+// (tampoco por mayusculas), y el slug de TIPO del titulo. La forja anade ese tipo solo si ninguna de las
+// etiquetas ya es de tipo (esEtiquetaDeTipo): en GitLab 'tipo::' es exclusivo y no se pisa el de la issue.
+function etiquetasDePeticion({ titulo = '', etiquetasIssue = [], extra = [] } = {}) {
+  const vistas = new Set(); const etiquetas = [];
+  for (const e of [...(etiquetasIssue || []), ...(extra || [])]) {
+    const s = String(e || '').trim();
+    if (s && !vistas.has(s.toLowerCase())) { vistas.add(s.toLowerCase()); etiquetas.push(s); }
+  }
   const m = String(titulo).match(RE_TITULO);
   const tipo = m ? (ALIAS_RAMA[m[1]] || m[1]) : null;
-  return { tipo: ETIQUETA_DE_TIPO[tipo] || 'tarea' };
+  return { etiquetas, tipo: ETIQUETA_DE_TIPO[tipo] || 'tarea' };
+}
+// ¿'nombre' es una etiqueta de TIPO del catalogo, en cualquiera de sus formas ('faro:bug', 'tipo::bug' o
+// la nativa de GitHub 'bug')? Las transversales (urgente, seguridad...) no son de tipo.
+function esEtiquetaDeTipo(nombre, catalogo = []) {
+  const n = String(nombre || '').trim().toLowerCase();
+  return (catalogo || []).some((d) => d && d.slug && !d.transversal
+    && [`faro:${d.slug}`, `tipo::${d.slug}`, d.github].filter(Boolean).some((x) => String(x).toLowerCase() === n));
 }
 
 // UNA RAMA -> UN PR -> UNA ISSUE (regla firme). Decide si 'pr crear' puede abrir la peticion:
@@ -168,5 +181,5 @@ function validarPeticion({ rama, prAbierto = null, cierra = [] } = {}) {
 
 module.exports = {
   DEFECTO, METODOS, TIPOS, ALIAS_RAMA,
-  config, leerConfig, ramaValida, tipoDeRama, analizarTitulo, tituloConventional, bumpDe, siguienteVersion, avisoRetirado, basesCandidatas, validarPeticion, etiquetasDePeticion, ETIQUETA_DE_TIPO,
+  config, leerConfig, ramaValida, tipoDeRama, analizarTitulo, tituloConventional, bumpDe, siguienteVersion, avisoRetirado, basesCandidatas, validarPeticion, etiquetasDePeticion, esEtiquetaDeTipo, ETIQUETA_DE_TIPO,
 };

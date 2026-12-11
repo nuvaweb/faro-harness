@@ -326,3 +326,39 @@ test('GitHub: sin issue, el PR lleva la etiqueta de TIPO del catalogo (nativa si
   assert.deepStrictEqual(await a.etiquetarPr(12, { tipo: 'mejora' }), { ok: true, etiquetas: ['enhancement'] });
   assert.deepStrictEqual(ll.find((l) => l.metodo === 'POST').body, { labels: ['enhancement'] });
 });
+
+// #96: la peticion sale con TODAS sus etiquetas (las de la issue + las pedidas + la del tipo si la issue
+// no trae una de tipo), con el nombre real de cada forja, asignada a quien la abre y con el hito de su issue.
+test('etiquetarPr: suma la del tipo solo si no hay ya una etiqueta de tipo (GitHub y GitLab)', async () => {
+  let ll = apiFalsa(GH, [[/labels/, 'GET', () => ({ status: 200, body: [] })], [/labels/, 'POST', (b) => ({ status: 200, body: b })]]);
+  const gh = await github();
+  const a = await gh.etiquetarPr(5, { etiquetas: ['app:web'], tipo: 'bug' });
+  assert.deepStrictEqual(a.etiquetas, ['app:web', 'bug']);
+  const b = await gh.etiquetarPr(5, { etiquetas: ['faro:requerimiento', 'app:web'], tipo: 'bug' });
+  assert.deepStrictEqual(b.etiquetas, ['faro:requerimiento', 'app:web'], 'la issue ya trae su tipo: no se anade otro');
+
+  ll = apiFalsa(GL, [[/labels\?/, 'GET', () => ({ status: 200, body: [{ name: 'tipo::bug' }, { name: 'App:Web' }] })], [/merge_requests\/3$/, 'PUT', (b) => ({ status: 200, body: b })]]);
+  const gl = await gitlab();
+  const c = await gl.etiquetarPr(3, { etiquetas: ['app:web'], tipo: 'bug' });
+  assert.deepStrictEqual(c.etiquetas, ['App:Web', 'tipo::bug'], 'nombre real del proyecto, sin duplicar por mayusculas');
+  const put = ll.find((x) => x.metodo === 'PUT');
+  assert.strictEqual(put.body.add_labels, 'App:Web,tipo::bug');
+  const d = await gl.etiquetarPr(3, { etiquetas: ['tipo::requerimiento'], tipo: 'bug' });
+  assert.deepStrictEqual(d.etiquetas, ['tipo::requerimiento'], 'en GitLab el tipo es exclusivo: no se pisa el de la issue');
+});
+
+test('completarPr: asignada a quien la abre y con el hito de su issue (GitHub y GitLab)', async () => {
+  let ll = apiFalsa(GH, [[/^user$/, 'GET', () => ({ status: 200, body: { login: 'yo' } })], [/issues\/5$/, 'PATCH', (b) => ({ status: 200, body: b })]]);
+  const a = await (await github()).completarPr(5, { hito: { number: 4, id: 99, title: 'Fase 2' } });
+  assert.strictEqual(a.ok, true);
+  assert.deepStrictEqual(ll.find((x) => x.metodo === 'PATCH').body, { assignees: ['yo'], milestone: 4 });
+
+  ll = apiFalsa(GL, [[/^user$/, 'GET', () => ({ status: 200, body: { id: 11, username: 'yo' } })], [/merge_requests\/3$/, 'PUT', (b) => ({ status: 200, body: b })]]);
+  const b = await (await gitlab()).completarPr(3, { hito: { number: 2, id: 77, title: 'Fase 2' } });
+  assert.strictEqual(b.ok, true);
+  assert.deepStrictEqual(ll.find((x) => x.metodo === 'PUT').body, { assignee_ids: [11], milestone_id: 77 });
+
+  ll = apiFalsa(GL, [[/^user$/, 'GET', () => ({ status: 200, body: { id: 11, username: 'yo' } })], [/merge_requests\/3$/, 'PUT', (b) => ({ status: 200, body: b })]]);
+  await (await gitlab()).completarPr(3, {});
+  assert.deepStrictEqual(ll.find((x) => x.metodo === 'PUT').body, { assignee_ids: [11] }, 'sin hito en la issue no se toca el hito');
+});
