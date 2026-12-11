@@ -3874,11 +3874,28 @@ async function cmdPrCrear(m) {
   const tituloPedido = val('--titulo'); const cuerpo = val('--cuerpo') || '';
   const head = git('rev-parse', '--abbrev-ref', 'HEAD');
   const autoMerge = CFG_FLUJO.auto_merge && !a.includes('--sin-auto-merge');
-  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>: <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--revisor <login>]... [--parcial] [--sin-auto-merge]`); process.exit(1); }
+  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>(<modulo>): <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--ticket <CLAVE-N>] [--revisor <login>]... [--parcial] [--sin-auto-merge]`); process.exit(1); }
   // UNA nomenclatura (FARO 3.0): el titulo del PR es el commit que entra en main (squash) y decide la
   // version que publica el CI. Si no viene en Conventional, se normaliza desde el tipo de la rama.
-  const titulo = FLUJO.tituloConventional(head, tituloPedido);
+  let titulo = FLUJO.tituloConventional(head, tituloPedido);
   if (titulo !== tituloPedido) console.log(`ⓘ Titulo en Conventional: "${titulo}" (era "${tituloPedido}"). Es el commit que entra en ${RAMA_PRINCIPAL} y decide la version.`);
+  // CONVENCION DE LA PETICION (#94): la del repo (flujo.peticion), la de su plantilla de MR/PR o el
+  // estandar FARO. Se cumple y se comprueba AQUI, antes de subir nada: si no, la descubre el CI tarde.
+  const PET = require('./lib/peticion.js');
+  const conv = PET.convencion({ config: FLUJO.leerConfig(ROOT), ficheros: {
+    leer: (rel) => { try { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch { return null; } },
+    listar: (dir) => { try { return fs.readdirSync(path.join(ROOT, dir)); } catch { return []; } },
+  } });
+  const origenConv = conv.origen === 'repo' ? 'la del repo' : conv.origen === 'plantilla' ? `plantilla ${conv.plantilla}` : 'estandar FARO';
+  const ticketPedido = val('--ticket');
+  const tocados = (() => { try { return git('diff', '--name-only', `origin/${base}...HEAD`).split(/\r?\n/).filter(Boolean); } catch { return []; } })();
+  const nTarea = issueDeRama(head) || ((String(cuerpo).match(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)/i) || [])[1]) || null;
+  {
+    const tt = PET.titulo(titulo, { issue: nTarea, ticket: ticketPedido, alcanceDefecto: PET.alcanceDeRutas(tocados) }, conv);
+    if (tt.errores.length) { console.log(`No abro la peticion: el titulo no cumple la convencion (${origenConv}): ${tt.errores.join('; ')}.`); process.exit(1); }
+    if (tt.titulo !== titulo) console.log(`ⓘ Titulo segun la convencion (${origenConv}): "${tt.titulo}" (${tt.cambios.join(' · ')}).`);
+    titulo = tt.titulo;
+  }
   if (base === 'develop') console.log(`⚠ FARO 3.0 ya no usa develop: lo normal es --base ${RAMA_PRINCIPAL}. Sigo con develop porque lo has pedido.`);
   if (!head || isNoWrite(head)) { console.log(`No se abre una peticion desde '${head}': crea antes una rama de trabajo (harness.js rama <tipo> "<tema>").`); process.exit(1); }
   // SIN ISSUE NO HAY PETICION (#71), salvo que el cambio sea solo de gestion (ESTADO.md, CHANGELOG,
@@ -3944,6 +3961,32 @@ async function cmdPrCrear(m) {
   }
   // El issue de la rama se CIERRA solo al fusionar, sin depender de que nadie se acuerde de
   // escribirlo: el numero ya viaja en '<tipo>/<N>-<slug>'.
+  // El cuerpo cumple la convencion y EXPLICA el cambio (#94): lo que falte se redacta con hechos (commits,
+  // tests tocados, objetivo de la issue); lo vacio o de relleno no abre la peticion; lo pobre avisa.
+  {
+    const hechos = {
+      commits: (() => { try { return git('log', '--format=%s', `origin/${base}..HEAD`).split(/\r?\n/).filter(Boolean).reverse(); } catch { return []; } })(),
+      tests: tocados.filter((r) => /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.(py|go)$|(^|\/)test_[^/]+\.py$/i.test(r)),
+    };
+    if (nTarea && typeof m.leerIssue === 'function') {
+      try {
+        const ri = await m.leerIssue(String(nTarea)); const b = String((ri && ri.body && ri.body.body) || '');
+        const obj = (b.match(/^#{2,4}\s*Objetivo\s*\n+([\s\S]*?)(?=\n#{1,4}\s|$)/im) || [])[1];
+        if (obj && !/^\s*<[^>]*>\s*$/.test(obj)) hechos.objetivo = obj.trim().slice(0, 800);
+      } catch { /* sin red: si falta 'Por que' se pide */ }
+    }
+    const ticketTitulo = (PET.RE_TICKET.exec(titulo.replace(/^[^:]+:\s*/, '')) || [])[0] || null;
+    const cc = PET.cuerpo(cuerpoBase, { issue: nTarea, ticket: ticketPedido || ticketTitulo, titulo, hechos }, conv);
+    if (cc.errores.length) {
+      console.log(`No abro la peticion: el cuerpo no cumple la convencion (${origenConv}: ${conv.secciones.join(' · ')}).`);
+      for (const e of cc.errores) console.log(`   - ${e}`);
+      console.log('   Repite con --cuerpo "<markdown con esas secciones>".');
+      process.exit(1);
+    }
+    if (cc.redactadas.length) console.log(`ⓘ Redactado con los hechos del cambio: ${cc.redactadas.map((s) => `«${s}»`).join(', ')}. Revisalo en la peticion.`);
+    for (const av of cc.avisos) console.log(`⚠ ${av}`);
+    cuerpoBase = cc.cuerpo;
+  }
   const cuerpoFinal = tareaLib.cuerpoDePeticion({ head, titulo, cuerpo: cuerpoBase, parcial }).cuerpo;
   const nIssue = issueDeRama(head);
   const r = await m.crearPr({ titulo, cuerpo: cuerpoFinal, head, base, revisores });
