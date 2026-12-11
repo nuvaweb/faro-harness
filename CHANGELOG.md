@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## 3.9.0 — 2026-12-11
+
+### Añadido
+- **ESTADO.md se genera desde la forja y ya no se desfasa** (#92). La forja manda (hito `Fase N` = fase, issue = tarea, PR con `Closes #N` = avance; solo lo gratuito de GitHub y GitLab, sin Projects ni burndown de pago). Con los mismos datos que ya leía el cierre de tareas, `lib/estado-forja.js` calcula qué debería decir ESTADO.md: las issues nuevas de un hito **entran** en su fase, las cerradas se marcan, las reabiertas se desmarcan, las descartadas salen del total y un cambio de hito mueve la línea. Se escribe con un commit propio en la rama de trabajo al abrir el PR (`terminar`); en las ramas principales no se escribe nunca.
+- **Avance y crecimiento a la vista**: el arranque y `validate` muestran «Fase 2 7/12 (58 %) · +3 nuevas, 2 cerradas en 7 días», si ESTADO.md está desfasado y de qué, las issues sin responsable (no se añaden: una línea sin `@quien` bloquearía `validate`), los hitos sin sección y las ADR o propuestas recientes que no citan su `#N`. El trabajo sin tarea (chore, docs, Dependabot) cuenta como **mantenimiento**, con los bots aparte, y no entra en el avance de la fase.
+- Comando `harness.js estado-forja [--escribir]`: el informe bajo demanda y, con `--escribir`, la sincronización sin commit. Sin red usa la última foto y nunca bloquea.
+- GitLab: las issues traen `created_at` y las MR su autor, para el crecimiento y el mantenimiento.
+- Los repos con registros `tareas/*.json` siguen con su flujo (`tarea sync` + índice).
+
 ## 3.8.14 — 2026-12-11
 
 ### Corregido

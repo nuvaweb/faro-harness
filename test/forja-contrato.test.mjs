@@ -65,8 +65,8 @@ async function gitlab(extra = {}) {
   });
 }
 
-const incidencia = (o = {}) => ({ iid: 7, title: 'T', description: 'cuerpo', state: 'opened', labels: ['tipo::bug'], milestone: null, assignees: [{ username: 'ana' }], web_url: 'https://gitlab.com/g/sub/p/-/issues/7', updated_at: '2026-10-01T00:00:00Z', ...o });
-const mr = (o = {}) => ({ iid: 3, title: 'M', description: 'Closes #7', state: 'merged', source_branch: 'feat/7-x', target_branch: 'develop', merged_at: '2026-10-02T00:00:00Z', merge_commit_sha: 'abc', web_url: 'https://gitlab.com/g/sub/p/-/merge_requests/3', ...o });
+const incidencia = (o = {}) => ({ iid: 7, title: 'T', description: 'cuerpo', state: 'opened', labels: ['tipo::bug'], milestone: null, assignees: [{ username: 'ana' }], web_url: 'https://gitlab.com/g/sub/p/-/issues/7', updated_at: '2026-10-01T00:00:00Z', created_at: '2026-09-01T00:00:00Z', ...o });
+const mr = (o = {}) => ({ iid: 3, title: 'M', description: 'Closes #7', state: 'merged', source_branch: 'feat/7-x', target_branch: 'develop', merged_at: '2026-10-02T00:00:00Z', merge_commit_sha: 'abc', web_url: 'https://gitlab.com/g/sub/p/-/merge_requests/3', author: { username: 'renovate-bot' }, ...o });
 
 test('los dos adaptadores cumplen el contrato completo', async () => {
   const { OPERACIONES, faltan } = await import(url('lib/forge-contrato.js')).then((m) => m.default);
@@ -135,6 +135,9 @@ test('GitLab: hechosTareas alimenta al reconciliador igual que GitHub', async ()
   const pr = h.prs[0];
   assert.strictEqual(pr.head.ref, 'feat/7-x'); assert.strictEqual(pr.base.ref, 'develop'); assert.strictEqual(pr.state, 'closed'); assert.strictEqual(pr.merged_at, '2026-10-02T00:00:00Z');
   assert.strictEqual(h.hitos[0].number, 2);
+  // ESTADO.md desde la forja (#92): crecimiento (created_at) y autor del PR (mantenimiento de bots).
+  assert.strictEqual(h.issues[0].created_at, '2026-09-01T00:00:00Z');
+  assert.strictEqual(pr.user.login, 'renovate-bot');
   const tarea = (await import(url('lib/tarea.js'))).default;
   const r = tarea.reconciliar(h);
   assert.deepStrictEqual(r.porCerrar.map((e) => e.numero), [7], 'el MR fusionado con Closes #7 cierra la tarea');

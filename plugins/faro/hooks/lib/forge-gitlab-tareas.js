@@ -23,7 +23,7 @@ function issueComun(i) {
     labels: nombres.map((name) => ({ name })),
     milestone: i.milestone ? hitoComun(i.milestone) : null,
     assignees: (i.assignees || []).map((a) => ({ login: a.username })),
-    html_url: i.web_url, updated_at: i.updated_at, closed_at: i.closed_at || null,
+    html_url: i.web_url, created_at: i.created_at || null, updated_at: i.updated_at, closed_at: i.closed_at || null,
   };
 }
 const prComun = (m) => ({
@@ -31,6 +31,8 @@ const prComun = (m) => ({
   state: m.state === 'opened' || m.state === 'locked' ? 'open' : 'closed',
   merged_at: m.merged_at || null, merge_commit_sha: m.merge_commit_sha || m.squash_commit_sha || null,
   html_url: m.web_url, head: { ref: m.source_branch }, base: { ref: m.target_branch },
+  // Autor (#92): el mantenimiento separa los PR de bots (dependabot, renovate-bot) del trabajo de personas.
+  user: { login: (m.author && m.author.username) || null },
 });
 
 module.exports = function (g) {
