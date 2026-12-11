@@ -217,7 +217,8 @@
           "test/migrar-layout.test.mjs",
           "test/estado-ci.test.mjs",
           "test/flujo-politica.test.mjs",
-          "test/peticion-convencion.test.mjs"
+          "test/peticion-convencion.test.mjs",
+          "test/worktrees-borrado-robusto.test.mjs"
         ],
         "lento": []
       },

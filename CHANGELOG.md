@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## 3.10.1 — 2026-12-12
+
+### Corregido
+- **Los worktrees con `node_modules` se borran a la primera en Windows** (#97):
+  - antes de `git worktree remove` se borran las carpetas ignoradas que se regeneran solas (`node_modules`, `.wrangler`, `dist`…), con reintentos;
+  - también se borran las que tienen ficheros de solo lectura y rutas de más de 260 caracteres;
+  - git trabaja con `core.longpaths`.
+- **Si aun así no se puede, se dice quién lo bloquea:**
+  - el proceso (nombre y PID) cuyo ejecutable, línea de órdenes o carpeta de trabajo está dentro del worktree;
+  - cómo pararlo (`Stop-Process -Id …` o `kill …`) y el error real de git;
+  - FARO no para nada solo y nunca toca un worktree con cambios o commits sin publicar.
+
 ## 3.10.0 — 2026-12-11
 
 ### Añadido
