@@ -70,7 +70,7 @@ test('planCierreDeTarea: si su PR solo la referencia, consolidar no la cierra', 
 test('pr crear acepta Refs como ancla y la forja sabe listar los PRs de una rama (FARO 3.0: sin consolidar)', () => {
   const src = fs.readFileSync(path.join(HOOKS, 'harness.js'), 'utf8');
   const prCrear = src.slice(src.indexOf('async function cmdPrCrear'), src.indexOf('async function cmdTerminar'));
-  assert.match(prCrear, /soloReferencia/);
+  assert.match(prCrear, /anclaDePeticion/, "el ancla (Closes o Refs) la decide tarea.js");
   const gh = fs.readFileSync(path.join(HOOKS, 'lib', 'github.js'), 'utf8');
   assert.match(gh, /async function prsDeRama/);
 });

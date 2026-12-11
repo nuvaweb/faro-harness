@@ -3868,17 +3868,20 @@ async function cmdPrCrear(m) {
   // usa el reconciliador para cerrar (lib/tarea.js issuesDePr): el numero de la rama o 'Closes #N'.
   // Una mencion suelta ('ver #5') no cierra nada, asi que tampoco cuenta aqui.
   const tareaLib = require('./lib/tarea.js');
-  const refs = tareaLib.issuesDePr({ head: { ref: head }, title: titulo, body: cuerpo });
-  // 'Refs #N' de SU rama (#91) tambien ancla: la peticion avanza esa tarea, solo que no la cierra.
-  const soloRef = Boolean(issueDeRama(head)) && tareaLib.soloReferencia({ title: titulo, body: cuerpo }, issueDeRama(head));
-  if (!refs.size && !soloRef) {
+  // 'Refs #N' tambien ancla (#91 en su rama, #51 en cualquier rama): la peticion avanza esa tarea,
+  // solo que no la cierra. Es la regla de los equipos que no quieren cerrar la tarea antes de tiempo.
+  const ancla = tareaLib.anclaDePeticion({ head, titulo, cuerpo });
+  const refs = ancla.cierra;
+  const referidas = ancla.referidas;
+  const soloRef = Boolean(issueDeRama(head)) && referidas.has(Number(issueDeRama(head)));
+  if (!ancla.anclada) {
     let soloGestion = false;
     try { soloGestion = ramaEsSoloGestion(base); } catch { soloGestion = false; }
     if (!soloGestion) {
       console.log(`No abro la peticion: '${head}' no esta anclada a ninguna tarea y el cambio toca trabajo (codigo o documentos).`);
       console.log('   Sin tarea, lo que entra no esta en el faseo: nadie lo ve, nadie lo cierra y no cuenta para ninguna fase.');
       console.log('   1) Crea la tarea:   harness.js asignar-tarea "<titulo>" <login> "" "" --tipo <tipo> --hito <N>');
-      console.log(`   2) Ancla la peticion: pon "Closes #<N>" en --cuerpo (o trabaja en una rama <tipo>/<N>-<slug>).`);
+      console.log(`   2) Ancla la peticion: pon "Closes #<N>" en --cuerpo (cierra al integrarse) o "Refs #<N>" (la avanza sin cerrarla), o trabaja en una rama <tipo>/<N>-<slug>.`);
       process.exit(1);
     }
   }
@@ -3927,7 +3930,7 @@ async function cmdPrCrear(m) {
   // ETIQUETAS: toda peticion sale etiquetada. Hereda las de su(s) issue(s) (cierra o 'Refs' de su rama)
   // y, sin issue, la del tipo de su titulo. Si la forja lo rechaza se avisa: la peticion ya esta abierta.
   if (typeof m.etiquetarPr === 'function') {
-    const nums = [...new Set([...refs].map(String).concat(soloRef && nIssue ? [String(nIssue)] : []))];
+    const nums = [...new Set([...refs, ...referidas].map(String))];
     let deIssue = [];
     if (typeof m.etiquetasIssue === 'function') for (const n of nums) { try { deIssue = deIssue.concat(await m.etiquetasIssue(n)); } catch { /* sin etiquetas */ } }
     const pide = FLUJO.etiquetasDePeticion({ titulo, etiquetasIssue: deIssue });
@@ -3939,6 +3942,7 @@ async function cmdPrCrear(m) {
   if (soloRef) console.log(`  ⓘ La peticion dice 'Refs #${nIssue}': al fusionarse la tarea #${nIssue} sigue ABIERTA (se avanza, no se termina). Cuando un PR la deje hecha, que diga "Closes #${nIssue}".`);
   else if (nIssue && cuerpoFinal !== cuerpo) console.log(`  Cierra la tarea #${nIssue} al fusionarse ("Closes #${nIssue}", anadido por el harness).`);
   else if (!nIssue && refs.size) console.log(`  Cierra ${[...refs].map((n) => `#${n}`).join(', ')} al fusionarse ("Closes" del cuerpo).`);
+  else if (!nIssue && referidas.size) console.log(`  ⓘ La peticion dice 'Refs ${[...referidas].map((n) => `#${n}`).join(', ')}': al fusionarse sigue(n) ABIERTA(s). Cuando un PR la(s) deje hecha(s), que diga "Closes #N".`);
   else if (!nIssue && !refs.size) console.log(`  ⚠ La rama '${head}' no esta anclada a ninguna tarea: al fusionarse NO cerrara nada. Si corresponde a una, cierrala tu (harness.js cerrar-tarea <N>).`);
 }
 
