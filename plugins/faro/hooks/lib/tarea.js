@@ -23,13 +23,21 @@ const cierraExplicito = (pr) => new Set([...textoDePr(pr).matchAll(RE_CIERRE)].m
 // El PR AVANZA la tarea #n sin terminarla (#91): la cita con 'Refs', 'Ref', 'Parte de', 'Part of' o
 // 'Relates to' y ninguna palabra de cierre la nombra. Es lo que permite trabajar en 'docs/96-x' sin
 // que integrar cierre la #96. Una palabra de cierre explicita gana siempre. 'Refs #96, #97' cubre las dos.
+const RE_REFERENCIA = /\b(?:refs?|parte\s+de|part\s+of|relates?\s+to)\b(?:\s*:\s*|\s+)((?:#\d+(?:\s*(?:,|&|\by\b|\band\b)\s*)?)+)/gi;
+
+// Tareas que el PR AVANZA sin terminarlas: citadas con 'Refs' (o equivalentes) y sin palabra de cierre.
+function referenciasDePr(pr) {
+  const cierra = cierraExplicito(pr);
+  const nums = new Set();
+  for (const m of textoDePr(pr).matchAll(RE_REFERENCIA)) {
+    for (const x of m[1].matchAll(/#(\d+)/g)) { const n = Number(x[1]); if (n && !cierra.has(n)) nums.add(n); }
+  }
+  return nums;
+}
+
 function soloReferencia(pr, n) {
   const num = Number(n);
-  if (!num || cierraExplicito(pr).has(num)) return false;
-  for (const m of textoDePr(pr).matchAll(/\b(?:refs?|parte\s+de|part\s+of|relates?\s+to)\b(?:\s*:\s*|\s+)((?:#\d+(?:\s*(?:,|&|\by\b|\band\b)\s*)?)+)/gi)) {
-    if ([...m[1].matchAll(/#(\d+)/g)].some((x) => Number(x[1]) === num)) return true;
-  }
-  return false;
+  return Boolean(num) && referenciasDePr(pr).has(num);
 }
 
 // Issues que un PR declara que resuelve: el numero de su rama ('fix/12-x') y las palabras de cierre
@@ -40,6 +48,16 @@ function issuesDePr(pr) {
   const m = String((pr && pr.head && pr.head.ref) || '').match(/^[^/]+\/(\d+)(?:-|$)/);
   if (m && !soloReferencia(pr, m[1])) nums.add(Number(m[1]));
   return nums;
+}
+
+// Anclaje de una peticion que se va a abrir (#51): lo que CIERRA (rama o palabra de cierre) y lo que
+// solo REFERENCIA ('Refs #N', con o sin numero en la rama). Cualquiera de las dos ancla: la regla de
+// un equipo puede ser 'Refs #N' para no cerrar la tarea antes de tiempo, y eso no debe bloquear.
+function anclaDePeticion({ head, titulo, cuerpo }) {
+  const pr = { head: { ref: head || '' }, title: titulo || '', body: cuerpo || '' };
+  const cierra = issuesDePr(pr);
+  const referidas = referenciasDePr(pr);
+  return { cierra, referidas, anclada: cierra.size > 0 || referidas.size > 0 };
 }
 const fusionadoEnEntrega = (pr) => Boolean(pr && pr.merged_at && BASES_DE_ENTREGA.has(pr.base && pr.base.ref));
 const enBacklog = (issue) => Boolean(issue && issue.milestone && issue.milestone.title === NOMBRE_BACKLOG);
@@ -168,4 +186,4 @@ function bandejaDeEntrada(issues, catalogo, ahora = Date.now()) {
     .sort((a, b) => (b.dias || 0) - (a.dias || 0));
 }
 
-module.exports = { bandejaDeEntrada, issuesDePr, soloReferencia,evaluarTarea, reconciliar, comentarioDeCierre, marcarEnEstado, BASES_DE_ENTREGA, NOMBRE_BACKLOG };
+module.exports = { bandejaDeEntrada, issuesDePr, soloReferencia, referenciasDePr, anclaDePeticion, evaluarTarea, reconciliar, comentarioDeCierre, marcarEnEstado, BASES_DE_ENTREGA, NOMBRE_BACKLOG };

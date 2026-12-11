@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.5 — 2026-12-11
+
+### Corregido
+- **`pr crear` acepta `Refs #N` en el cuerpo aunque la rama no lleve el número** (#51). La regla de muchos equipos es `Refs #N` para no cerrar la tarea antes de tiempo, y chocaba con la exigencia de `Closes #N`: un agente en una rama sin número quedaba bloqueado. Ahora cualquier `Refs/Ref/Parte de/Part of/Relates to #N` ancla la petición, la etiqueta con las de esa tarea y avisa de que seguirá abierta al integrarse. Nueva función pura `anclaDePeticion` en `lib/tarea.js`
+
 ## 3.8.4 — 2026-12-08
 
 ### Corregido
