@@ -147,7 +147,8 @@
           "plugins/faro/hooks/lib/github-identidad.js",
           "plugins/faro/hooks/lib/github-tareas.js",
           "plugins/faro/hooks/lib/credenciales.js",
-          "plugins/faro/hooks/lib/hito-version.js"
+          "plugins/faro/hooks/lib/hito-version.js",
+          "plugins/faro/hooks/lib/cuenta-gh.js"
         ],
         "tests": [
           "test/forge-atomico-timeouts.test.mjs",
@@ -171,7 +172,8 @@
           "test/fases-llegan-al-adaptador.test.mjs",
           "test/schema-ruta.test.mjs",
           "test/wrangler-repo-url.test.mjs",
-          "test/integrar-por-api.test.mjs"
+          "test/integrar-por-api.test.mjs",
+          "test/cuenta-gh-activa.test.mjs"
         ]
       },
       "git-ramas": {
