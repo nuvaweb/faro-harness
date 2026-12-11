@@ -3874,7 +3874,7 @@ async function cmdPrCrear(m) {
   const tituloPedido = val('--titulo'); const cuerpo = val('--cuerpo') || '';
   const head = git('rev-parse', '--abbrev-ref', 'HEAD');
   const autoMerge = CFG_FLUJO.auto_merge && !a.includes('--sin-auto-merge');
-  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>(<modulo>): <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--ticket <CLAVE-N>] [--revisor <login>]... [--parcial] [--sin-auto-merge]`); process.exit(1); }
+  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>(<modulo>): <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--ticket <CLAVE-N>] [--etiqueta <nombre>]... [--revisor <login>]... [--parcial] [--sin-auto-merge]`); process.exit(1); }
   // UNA nomenclatura (FARO 3.0): el titulo del PR es el commit que entra en main (squash) y decide la
   // version que publica el CI. Si no viene en Conventional, se normaliza desde el tipo de la rama.
   let titulo = FLUJO.tituloConventional(head, tituloPedido);
@@ -4006,11 +4006,25 @@ async function cmdPrCrear(m) {
     const nums = [...new Set([...refs, ...referidas].map(String))];
     let deIssue = [];
     if (typeof m.etiquetasIssue === 'function') for (const n of nums) { try { deIssue = deIssue.concat(await m.etiquetasIssue(n)); } catch { /* sin etiquetas */ } }
-    const pide = FLUJO.etiquetasDePeticion({ titulo, etiquetasIssue: deIssue });
+    // #96: VARIAS etiquetas: las de la issue + las que declara el repo (flujo.peticion.etiquetas) + las de
+    // --etiqueta (repetible o separadas por comas) + la del tipo si ninguna es ya de tipo.
+    const cfgPet = (FLUJO.leerConfig(ROOT) || {}).peticion || {};
+    const extra = [].concat(Array.isArray(cfgPet.etiquetas) ? cfgPet.etiquetas : [])
+      .concat(a.flatMap((x, i) => (a[i - 1] === '--etiqueta' ? String(x).split(',') : [])));
+    const pide = FLUJO.etiquetasDePeticion({ titulo, etiquetasIssue: deIssue, extra });
     let et; try { et = await m.etiquetarPr(r.numero || r.iid, pide); } catch (e) { et = { ok: false, msg: e && e.message }; }
     if (et && et.ok && et.etiquetas && et.etiquetas.length) console.log(`  Etiquetas: ${et.etiquetas.join(', ')}.`);
     else if (et && et.ok) console.log('  ⚠ La peticion sale sin etiqueta: el tipo no esta en el catalogo de la forja.');
     else console.log(`  ⚠ No pude etiquetar la peticion${et && et.msg ? `: ${et.msg}` : ''}.`);
+  }
+  // #96: como su issue, la peticion queda asignada a quien la abre y en el hito de la issue que cierra.
+  if (typeof m.completarPr === 'function') {
+    const nHito = nIssue || [...refs][0] || null;
+    let hito = null;
+    if (nHito && typeof m.leerIssue === 'function') { try { const ri = await m.leerIssue(nHito); hito = ri && ri.ok && ri.body ? ri.body.milestone || null : null; } catch { /* sin hito */ } }
+    let cp; try { cp = await m.completarPr(r.numero || r.iid, { hito }); } catch (e) { cp = { ok: false, msg: e && e.message }; }
+    if (cp && cp.ok && (cp.asignado || cp.hito)) console.log(`  ${cp.asignado ? `Asignada a ${cp.asignado}` : 'Sin asignar'}${cp.hito ? ` · hito: ${cp.hito}` : ''}.`);
+    else if (cp && !cp.ok) console.log(`  ⚠ No pude asignar la peticion ni ponerle el hito${cp.msg ? `: ${cp.msg}` : ''}.`);
   }
   if (soloRef) console.log(`  ⓘ --parcial: la peticion dice 'Refs #${nIssue}' y al fusionarse la tarea #${nIssue} sigue ABIERTA. El PR que la termine, sin --parcial.`);
   else if (nIssue && cuerpoFinal !== cuerpo) console.log(`  Cierra la tarea #${nIssue} al fusionarse ("Closes #${nIssue}", anadido por el harness).`);

@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-## 3.10.1 — 2026-12-12
+## 3.11.1 — 2026-12-12
 
 ### Corregido
+- **Borrar un worktree ya no espera a borrar `node_modules`** (#97). Lo lento es borrar miles de ficheros pequeños. Ahora lo regenerable se mueve a `.claude/worktrees/.papelera`, que es instantáneo porque está en el mismo disco, y la papelera se vacía en un proceso aparte. El worktree desaparece al momento y lo que quede se vacía en el siguiente barrido.
 - **Los worktrees con `node_modules` se borran a la primera en Windows** (#97):
   - antes de `git worktree remove` se borran las carpetas ignoradas que se regeneran solas (`node_modules`, `.wrangler`, `dist`…), con reintentos;
   - también se borran las que tienen ficheros de solo lectura y rutas de más de 260 caracteres;
@@ -13,6 +14,16 @@
   - el proceso (nombre y PID) cuyo ejecutable, línea de órdenes o carpeta de trabajo está dentro del worktree;
   - cómo pararlo (`Stop-Process -Id …` o `kill …`) y el error real de git;
   - FARO no para nada solo y nunca toca un worktree con cambios o commits sin publicar.
+
+## 3.11.0 — 2026-12-12
+
+### Añadido
+- **La petición sale con todos sus datos, como su issue, en GitHub y en GitLab** (#96):
+  - **varias etiquetas**: las de la issue, las que declare el repo en `flujo.peticion.etiquetas` y las de `--etiqueta` (se puede repetir o separar por comas), sin repetir ninguna;
+  - **la del tipo se suma** si ninguna de ellas es ya de tipo. Si la issue trae su tipo, manda el suyo: en GitLab `tipo::` es exclusivo y no se pisa;
+  - en GitLab cada etiqueta usa el **nombre real del proyecto** (`App:Web`, no una nueva `app:web`);
+  - **asignada** a quien la abre y en el **hito** de la issue que cierra.
+- Lo que la forja rechace se avisa; la petición ya abierta no se deshace.
 
 ## 3.10.0 — 2026-12-11
 

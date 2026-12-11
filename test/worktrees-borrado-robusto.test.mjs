@@ -45,7 +45,7 @@ test('un worktree con node_modules profundo y ficheros de solo lectura se borra 
   const ro = path.join(hondo, 'esbuild.exe'); fs.writeFileSync(ro, 'x'); fs.chmodSync(ro, 0o444);
   fs.mkdirSync(path.join(wt, '.wrangler', 'state'), { recursive: true });
   fs.writeFileSync(path.join(wt, '.wrangler', 'state', 'db.sqlite'), 'x');
-  const r = WT.barrer(MAIN, OPTS);
+  const r = WT.barrer(MAIN, { ...OPTS, vaciar: (p) => WT.vaciarPapelera(p, { esperar: true }) });
   assert.ok(r.borrados.includes('deps'), JSON.stringify(r.pendientes));
   assert.equal(fs.existsSync(wt), false, 'no queda ni la carpeta');
 });
@@ -72,4 +72,30 @@ test('motivoBloqueo: nombra el proceso (PID y nombre) y como pararlo; sin proces
   const sin = WT.motivoBloqueo([], 'Directory not empty', 'win32');
   assert.match(sin, /editor|terminal|antivirus/);
   assert.doesNotMatch(sin, /PID/);
+});
+
+// #97 (lo que de verdad cuesta): borrar miles de ficheros de node_modules TARDA. El barrido no lo espera:
+// lo regenerable se MUEVE a la papelera (.claude/worktrees/.papelera, mismo disco: un renombrado instantaneo)
+// y se vacia en un proceso aparte. El worktree desaparece al momento.
+test('lo regenerable va a la papelera (instantaneo) y se vacia aparte, sin esperar', () => {
+  const wt = dir('lento'); git(MAIN, 'worktree', 'add', '-q', '-b', 'fix/2-lento', wt);
+  for (let i = 0; i < 300; i++) { const d = path.join(wt, 'node_modules', `p${i}`); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'index.js'), 'x'); }
+  const vaciados = [];
+  const r = WT.barrer(MAIN, { ...OPTS, vaciar: (p) => vaciados.push(p) });
+  assert.ok(r.borrados.includes('lento'), JSON.stringify(r.pendientes));
+  assert.equal(fs.existsSync(wt), false);
+  const pap = path.join(MAIN, '.claude', 'worktrees', '.papelera');
+  assert.deepEqual(vaciados, [pap], 'se pide vaciar la papelera, una vez y sin esperar');
+  const dentro = fs.readdirSync(pap);
+  assert.equal(dentro.length, 1);
+  assert.ok(fs.existsSync(path.join(pap, dentro[0], 'node_modules', 'p299', 'index.js')), 'node_modules entero, movido');
+  assert.ok(!WT.clasificar(MAIN, OPTS).some((w) => w.nombre === '.papelera'), 'la papelera no es un worktree');
+});
+
+test('vaciarPapelera: en segundo plano no bloquea; en primer plano la deja vacia', () => {
+  const pap = path.join(TMP, 'pap-prueba'); fs.mkdirSync(path.join(pap, 'a', 'b'), { recursive: true });
+  fs.writeFileSync(path.join(pap, 'a', 'b', 'c.js'), 'x');
+  assert.equal(WT.vaciarPapelera(path.join(TMP, 'no-existe')), false, 'sin papelera no lanza nada');
+  WT.vaciarPapelera(pap, { esperar: true });
+  assert.equal(fs.existsSync(pap), false);
 });

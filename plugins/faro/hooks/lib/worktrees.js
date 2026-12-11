@@ -179,12 +179,13 @@ function barrer(root, opts = {}) {
   if (!principal) return { borrados: [], pendientes: [] };
   ok(principal, ['worktree', 'prune']);                              // registros de carpetas ya borradas a mano
   const borrados = []; const pendientes = [];
+  const papelera = path.join(principal, CARPETA, PAPELERA);
   for (const w of clasificar(principal, opts)) {
     if (w.externo && !opts.externos) continue;
     if (w.motivo) { pendientes.push(w); continue; }
     // #97: lo regenerable se borra ANTES y con reintentos: en Windows node_modules trae rutas de mas de 260
     // caracteres y ficheros de solo lectura con los que `git worktree remove` fallaba.
-    borrarRegenerables(w.ruta);
+    apartarRegenerables(w.ruta, papelera, w.nombre);
     const err = quitar(principal, w.ruta);
     if (err !== null) {
       const procs = typeof opts.procesos === 'function' ? opts.procesos() : listarProcesos();
@@ -194,6 +195,8 @@ function barrer(root, opts = {}) {
     borrarRamaIntegrada(principal, w.rama);
   }
   ok(principal, ['worktree', 'prune']);
+  // Lo apartado (y lo que quedara de barridos anteriores) se borra en un proceso aparte: no se espera.
+  if (fs.existsSync(papelera)) (typeof opts.vaciar === 'function' ? opts.vaciar : vaciarPapelera)(papelera);
   return { borrados, pendientes };
 }
 
@@ -209,13 +212,38 @@ function quitar(principal, ruta) {
   }
 }
 
-// Borra las carpetas IGNORADAS y REGENERABLES de un worktree que ya se ha decidido quitar (clasificar() ya
-// comprobo que no hay ignorados valiosos). Reintentos para los ficheros que un antivirus o el indexador sueltan
-// tarde; en Windows quita antes el atributo de solo lectura. Lo que no pueda, lo dejara git y se diagnostica.
-function borrarRegenerables(ruta) {
+// Aparta las carpetas IGNORADAS y REGENERABLES de un worktree que ya se ha decidido quitar (clasificar() ya
+// comprobo que no hay ignorados valiosos). Borrar node_modules son miles de ficheros: TARDA. Se MUEVEN a la
+// papelera (mismo disco: un renombrado, instantaneo) y vaciarPapelera() los borra aparte. Si el renombrado
+// falla (un fichero abierto), se borran aqui con reintentos, como ultimo recurso.
+function apartarRegenerables(ruta, papelera, nombre) {
   let txt;
   try { txt = git(ruta, ['status', '--ignored', '--porcelain', '--untracked-files=normal']); } catch { return; }
   const rels = txt.split(/\r?\n/).filter((l) => l.startsWith('!! ')).map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter((r) => r && regenerable(r));
+  const lote = path.join(papelera, `${nombre}-${Date.now()}`);
+  rels.forEach((rel, i) => {
+    const abs = path.join(ruta, rel.replace(/\/$/, ''));
+    if (!dentroDe(ruta, abs) || !fs.existsSync(abs)) return;
+    try { fs.mkdirSync(lote, { recursive: true }); fs.renameSync(abs, path.join(lote, rels.length === 1 ? path.basename(abs) : `${i}-${path.basename(abs)}`)); }
+    catch { borrarRegenerables(ruta, [rel]); }
+  });
+}
+
+// Vacia la papelera en un proceso APARTE y suelto (no se espera; sobrevive al hook). Node mismo, sin shell, con
+// la ruta como argumento. {esperar:true} la vacia aqui (pruebas, o quien quiera esperar). false si no habia nada.
+const PAPELERA = '.papelera';
+function vaciarPapelera(papelera, o = {}) {
+  if (!fs.existsSync(papelera)) return false;
+  if (o.esperar) { try { fs.rmSync(papelera, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} return true; }
+  try {
+    const hijo = require('child_process').spawn(process.execPath, ['-e', "require('fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:10,retryDelay:500})", papelera], { detached: true, stdio: 'ignore', windowsHide: true });
+    hijo.on('error', () => {}); hijo.unref();
+  } catch {}
+  return true;
+}
+
+// Borra aqui (con reintentos) las rutas regenerables dadas; el ultimo recurso de apartarRegenerables().
+function borrarRegenerables(ruta, rels) {
   for (const rel of rels) {
     const abs = path.join(ruta, rel);
     if (!dentroDe(ruta, abs)) continue;
@@ -333,4 +361,4 @@ function cli(argv, { root, out = (t) => console.log(t) } = {}) {
   return 0;
 }
 
-module.exports = { CARPETA, LINEA_IGNORE, entradas, clasificar, barrer, regenerable, bloqueadores, motivoBloqueo, listarProcesos, ignoradosValiosos, avisoCorto, gitignoreFalta, asegurarGitignore, cli };
+module.exports = { CARPETA, LINEA_IGNORE, entradas, clasificar, barrer, regenerable, bloqueadores, motivoBloqueo, listarProcesos, vaciarPapelera, ignoradosValiosos, avisoCorto, gitignoreFalta, asegurarGitignore, cli };
