@@ -1469,6 +1469,7 @@ function indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloqu
     ...tagLines(),
     ...(weekly ? [SEMANAL_PENDIENTE] : []),
     ...una(avisosTareasDeCache().length ? ['TAREAS:', ...avisosTareasDeCache()] : [], 450),
+    ...una(estadoForjaDeCache(), 450),
     ...una(ghResumenLines(), 450),
     ...resumenAgregadoLines(),
     // Navegacion (#157): solo si hay registros o documentos controlados a los que ir.
@@ -1693,6 +1694,7 @@ function cmdSession(opts = {}) {
     ...decisionesAbiertas(),
     ...ghResumenLines(),
     ...avisosTareasDeCache().map((w) => `TAREAS: ${w}`),
+    ...estadoForjaDeCache().map((w) => `ESTADO: ${w}`),
     ...resumenAgregadoLines(),
     ...misTareasLines(),
     ...bloqueadasLines(),
@@ -2805,6 +2807,8 @@ function cmdValidate() {
   // Tareas hechas sin cerrar / cerradas sin evidencia (#71): de la CACHE que deja el vigilante o el
   // ultimo consolidar — validate sigue siendo sincrono y sin red.
   avisosTareasDeCache().forEach((w) => flowWarns.push(`[tareas] ${w}`));
+  // ESTADO.md desfasado de la forja (#92): solo los avisos (el avance no es un aviso). Nunca bloquea.
+  estadoForjaDeCache().filter((w) => /desfasado|Sin responsable|Hitos sin|Documentos sin/.test(w)).forEach((w) => flowWarns.push(`[estado] ${w.replace(/^⚠ /, '')}`));
   // Worktrees de agentes (#251): sin .claude/worktrees/ en el .gitignore versionado aparecen como cambios sin seguimiento.
   try { if (require('./lib/worktrees.js').gitignoreFalta(ROOT)) flowWarns.push('[worktrees] falta .claude/worktrees/ en el .gitignore: node harness.js worktrees --ignorar'); } catch { /* el aviso es opcional */ }
   // Claves del gestor que ya no se usan (#218): un aviso, nunca un fallo.
@@ -4391,9 +4395,82 @@ async function reconciliarTareas(gh, { cerrar = false, marcar = false, version =
   for (const e of r.enBacklog) log(`  ⚠ Tarea #${e.numero} hecha (PR #${e.evidencia.pr}) pero sigue en el Backlog: muevela a su fase —  harness.js mover-tarea ${e.numero} --hito <N>  — y se cerrara.`);
   for (const e of r.mencionadas) log(`  ? Tarea #${e.numero} abierta: el PR #${e.evidencia.pr} integrado la menciona, pero sin 'Closes'. Si esta hecha: harness.js cerrar-tarea ${e.numero}.`);
   for (const e of r.sinEvidencia) log(`  ⚠ Tarea #${e.numero} cerrada SIN evidencia (ningun PR integrado la referencia): confirma que se hizo.`);
+  // ESTADO.md GENERADO DESDE LA FORJA (#92): con los MISMOS hechos (sin otra llamada) se calcula que
+  // deberia decir ESTADO.md — tareas nuevas, cerradas, reabiertas, descartadas, movidas de fase — y el
+  // avance. Va a la cache (la sesion lo muestra sin red) y, al marcar, se escribe en la rama de trabajo.
+  // Los repos con registros tareas/*.json siguen con su flujo (tarea sync + indice), que ya lo hace.
+  const est = planEstadoForja(hechos, cerradas);
+  if (est) r.resumen.estado = est.resumen;
   guardarCacheTareas(r.resumen);
-  if (marcar) marcarTareasEnEstado(cerradas, log);
+  if (marcar) {
+    if (est && est.cambios.length) escribirEstadoForja(est, log);
+    else if (!est) marcarTareasEnEstado(cerradas, log);
+  }
   return r;
+}
+
+// Plan de ESTADO.md desde los hechos de la forja (#92). null si no aplica: sin ESTADO.md (motor), o un
+// repo con registros tareas/*.json (su indice lo genera estado-indice desde los registros).
+function planEstadoForja(hechos, cerradas = new Set()) {
+  const ruta = path.join(ROOT, ESTADO_FILE);
+  if (!hechos || !fs.existsSync(ruta)) return null;
+  try { if (require('./lib/tareas-json.js').hayTareas(ROOT)) return null; } catch { /* sin modulo: sigue */ }
+  try {
+    const EF = require('./lib/estado-forja.js');
+    const ahora = new Date();
+    // Lo que se acaba de cerrar por API en esta misma pasada aun viene 'open' en los hechos.
+    const issues = (hechos.issues || []).map((i) => (cerradas.has(i.number) && i.state !== 'closed'
+      ? { ...i, state: 'closed', state_reason: 'completed', closed_at: ahora.toISOString() } : i));
+    const texto = fs.readFileSync(ruta, 'utf8');
+    const plan = EF.plan(texto, { ...hechos, issues }, { ahora });
+    const { texto: nuevo, cambios } = EF.aplicar(texto, plan);
+    let docs = [];
+    try { docs = EF.documentosSinTarea(ROOT, { ahora }); } catch { docs = []; }
+    return { ruta, texto, nuevo, cambios, plan, resumen: EF.resumen(plan, cambios, docs) };
+  } catch { return null; }
+}
+
+// Escribe ESTADO.md sincronizado, con commit propio EN LA RAMA DE TRABAJO (entra en main con su PR).
+// En una rama principal no escribe: lo dice y sigue. Escritura atomica (tmp + rename).
+function escribirEstadoForja(est, log, { commit = true } = {}) {
+  const cur = git('rev-parse', '--abbrev-ref', 'HEAD');
+  const ids = est.cambios.map((c) => `#${c.id}`).join(', ');
+  if (!cur || isNoWrite(cur)) { log(`  ⓘ Estas en '${cur}': ${ESTADO_FILE} se sincroniza con la forja (${ids}) en tu proxima rama de trabajo.`); return false; }
+  const tmp = `${est.ruta}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, est.nuevo, 'utf8');
+  fs.renameSync(tmp, est.ruta);
+  if (!commit) { log(`  ✅ ${ESTADO_FILE} sincronizado con la forja: ${ids}.`); return true; }
+  gitWrite('add', ESTADO_FILE);
+  const c = gitWrite('commit', '-m', `chore(estado): sincronizado con la forja (${ids.length > 120 ? `${est.cambios.length} tareas` : ids})`);
+  if (c.ok) log(`  ✅ ${ESTADO_FILE} sincronizado con la forja en '${cur}' (entra con su PR): ${ids}.`);
+  return c.ok;
+}
+
+// Lineas de avance y desfase para la sesion (de la cache: sin red). Si la foto es vieja, se dice.
+function estadoForjaDeCache() {
+  const c = leerCacheTareas();
+  if (!c || !c.estado) return [];
+  const l = require('./lib/estado-forja.js').lineas(c.estado);
+  const dias = Math.floor((Date.now() - (Number(c.ts) || 0)) / 86400000);
+  if (l.length && dias >= 2) l.push(`(foto de la forja de hace ${dias} días: harness.js estado-forja la refresca)`);
+  return l;
+}
+
+// estado-forja [--escribir]: informe de lo que la forja dice y ESTADO.md no (y el avance); con
+// --escribir, lo aplica (sin commit: queda para tu PR). Sin red, lo dice y no toca nada.
+async function cmdEstadoForja(args) {
+  const gh = forjaMod();
+  let hechos = null;
+  try { hechos = gh && gh.hechosTareas ? await gh.hechosTareas() : null; } catch { hechos = null; }
+  if (!hechos) { console.log('⚠ No pude consultar la forja (¿sin red o token?): ESTADO.md no se ha comprobado.'); return 1; }
+  const est = planEstadoForja(hechos);
+  if (!est) { console.log(`ⓘ Nada que generar: sin ${ESTADO_FILE}, o el repo usa registros tareas/*.json (harness.js tarea sync --todas).`); return 0; }
+  const prev = leerCacheTareas() || {};
+  guardarCacheTareas({ ...prev, estado: est.resumen });
+  const l = require('./lib/estado-forja.js').lineas(est.resumen);
+  console.log(l.length ? l.join('\n') : `✅ ${ESTADO_FILE} al dia con la forja.`);
+  if (est.cambios.length && args.includes('--escribir')) escribirEstadoForja(est, console.log, { commit: false });
+  return 0;
 }
 
 // [x] en ESTADO.md de lo cerrado, con commit propio EN LA RAMA DE TRABAJO actual (FARO 3.0: no hay
@@ -5128,6 +5205,8 @@ else if (cmd === 'migrar-layout') process.exitCode = require('./lib/migrar-layou
 // triaje: JUZGA lo que llega de fuera contra lo escrito. Sin argumento, diagnostica cuanto criterio
 // hay para juzgar (lo primero que mirar en un repo que adopta FARO).
 else if (cmd === 'triaje') cmdTriaje();
+// ESTADO.md desde la forja (#92): informe de desfase y avance; --escribir lo aplica.
+else if (cmd === 'estado-forja') cmdEstadoForja(process.argv.slice(3)).then((c) => { process.exitCode = c; }, () => { process.exitCode = 1; });
 else if (cmd === 'gh-refresh') { const m = forjaMod(); if (m && m.cmdGhRefresh) m.cmdGhRefresh(); }
 else if (cmd === 'resumen-refresh') { const nowMs = Number(process.argv[3]) || 0; if (nowMs) agregadoMod().refrescarAgregado(nowMs); }
 else if (cmd === 'resumen') {
