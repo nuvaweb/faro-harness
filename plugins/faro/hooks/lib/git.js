@@ -319,6 +319,21 @@ function gitLines(compact, opts = {}) {
   const f = _forge.detect(git);
   const cap = _forge.capacidades(f.forge);
 
+  // CUENTA DE gh (#86): si la activa no es la de FARO, lo hecho con gh directo sale a otro nombre y
+  // puede fallar por permisos sin error visible. Lee ficheros locales, sin red; calla si coinciden.
+  if (!compact && f.forge === 'github') {
+    try {
+      const host = f.host || 'github.com';
+      const CRED = require('./credenciales.js')();
+      const c = CRED.cuentaPara(host, f.owner) || {};
+      const e = CRED.entrada(host) || {};
+      const faro = (c.user && c.user.login) || c.login || (e.user && e.user.login) || null;
+      const cg = require('./cuenta-gh.js');
+      const aviso = cg.avisoCuentaGh({ faro, gh: cg.cuentaActivaGh(host) });
+      if (aviso) lines.push(aviso);
+    } catch { /* sin credencial o sin gh: nada que comparar */ }
+  }
+
   // TAREAS ASIGNADAS: solo tiene sentido anunciarlo donde el harness sabe leerlas (hoy, GitHub).
   if (cap.tareas && !compact && indice) {
     lines.push('Tareas asignadas: las tuyas con `node .claude/hooks/harness.js mis-tareas`; asignar a alguien: `harness.js asignar-tarea "<titulo>" <login> --tipo <tipo>` ' +

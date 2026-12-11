@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.10 — 2026-12-11
+
+### Corregido
+- **El harness avisa si la cuenta activa de `gh` no es la de FARO** (#86). Con varias cuentas iniciadas en `gh`, lo hecho con `gh` directo salía a nombre de la activa y, si esta no tenía permisos, fallaba sin error visible (un hito que no se aplicaba). Al arrancar se compara la activa (leída de `hosts.yml`, sin red) con la cuenta de FARO para la org del repo; si difieren, aviso con `gh auth switch -u <cuenta>`. Si coinciden, nada. `lib/cuenta-gh.js`.
+
 ## 3.8.7 — 2026-12-11
 
 ### Corregido
