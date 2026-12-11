@@ -22,7 +22,7 @@
 //   - Mantenimiento: PR integrados en la ventana que no cierran ninguna tarea (chore, docs, ci,
 //     dependabot). Los de bots se cuentan aparte; las releases son ruido de proceso.
 //   - SEGURIDAD: titulos y logins vienen de la forja (dato no confiable): una linea, sin control,
-//     recortados, sin un ' — @' que fingiera otro responsable; los logins solo [\w.-].
+//     recortados, sin marcadores [resp:]/[bloq:]/[cu:] ni '@' que el lector de ESTADO.md interprete; logins solo [\w.-].
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -39,7 +39,12 @@ const fecha = (s) => { const t = Date.parse(s || ''); return Number.isFinite(t) 
 const cerradaDone = (e) => /^(done|closed)$/i.test(String(e || ''));
 
 function tituloSeguro(t) {
-  const s = String(t === undefined || t === null ? '' : t).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s—\s@/g, ' - @').replace(/ {2,}/g, ' ').trim();
+  // El lector de ESTADO.md (lib/estado.js, ciclo.refDeTarea) interpreta en cada linea de tarea marcadores
+  // entre corchetes ([resp:], [bloq:], [cu:], [pm:], [gh:]) y el primer '@quien'. Un titulo de la forja no
+  // debe poder fingirlos: los corchetes pasan a parentesis y la arroba a su forma de ancho completo (＠),
+  // que se lee igual y ningun patron reconoce.
+  const s = String(t === undefined || t === null ? '' : t).replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\[/g, '(').replace(/\]/g, ')').replace(/@/g, '\uFF20').replace(/ {2,}/g, ' ').trim();
   return s.length > 120 ? `${s.slice(0, 119)}…` : s;
 }
 

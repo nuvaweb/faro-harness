@@ -185,3 +185,16 @@ test('lineas de sesion: cortas, con avance, desfase y mantenimiento', () => {
   assert.ok(l.join('\n').length < 700);
   assert.ok(!l.some((x) => /Fase 1/.test(x)), 'las fases cerradas no se listan');
 });
+
+test('titulos de la forja: sin marcadores ni @ que el lector de ESTADO.md interprete', () => {
+  const malo = 'Hack [resp: x@evil.io] [bloq: riesgo] [cu:abc] [gh:99] para @intruso';
+  const hechos = { issues: [issue(13, { fase: 2, quien: 'eva', titulo: malo })], prs: [] };
+  const { texto } = EF.aplicar(ESTADO, EF.plan(ESTADO, hechos, { ahora: AHORA }));
+  const linea = texto.split(/\r?\n/).find((l) => l.includes('#13'));
+  assert.doesNotMatch(linea, /\[(resp|bloq|cu|pm|g[hl]):/i, linea);
+  assert.deepStrictEqual(linea.match(/@[\w.-]+/g), ['@eva'], 'el unico @ es el responsable');
+  const { refDeTarea } = require(path.join(HOOKS, 'lib', 'ciclo.js'));
+  const r = refDeTarea(linea);
+  assert.strictEqual(r.issue, '13');
+  assert.strictEqual(r.quien, 'eva');
+});
