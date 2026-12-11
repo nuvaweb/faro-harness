@@ -14,6 +14,7 @@
 // plugins/faro/hooks/lib/dominios.js, el mismo servicio que usa el hook TDD de los repos de trabajo; los dominios
 // del motor se declaran en faro/config.json (o .faro.json sin migrar) > tests.dominios. Aqui solo se ejecuta: argv fijo, sin shell.
 'use strict';
+const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -25,6 +26,20 @@ const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const valor = (n) => { const i = args.indexOf(n); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : null; };
 const RE_RUTA = /^test\/[\w.-]+\.test\.mjs$/;
+const META = 'test/tests-motor-dominios.test.mjs';
+const CONFIG_DOMINIOS = new Set(['.faro.json', 'faro/config.json']);
+
+/**
+ * #77 — Huecos de dominio: un fichero cambiado que no pertenece a ningun dominio no "afecta" a ninguno, asi
+ * que el resolver no corre nada por el; pero el CI si lo ve (tests-motor-dominios). Aqui se trae ese meta-test
+ * y los tests nuevos sin declarar, para que el rojo salga en local y no en el PR.
+ * Puro: recibe dominiosDe(rel) y existe(rel) para poder probarlo sin repo.
+ */
+function extraPorHuecos({ cambiados, sinDominio, dominiosDe, existe }) {
+  const testsSinDominio = cambiados.filter((f) => RE_RUTA.test(f) && f !== META && !dominiosDe(f).length);
+  const hayHueco = sinDominio.length || testsSinDominio.length || cambiados.some((f) => CONFIG_DOMINIOS.has(f));
+  return hayHueco ? [META, ...testsSinDominio.filter(existe)] : [];
+}
 
 function main() {
   const cfg = dom.config(RAIZ);
@@ -47,7 +62,9 @@ function main() {
     if (pv.validados.length) console.error(`ⓘ ${pv.validados.length} fichero(s) ya validados en verde y sin cambios desde entonces: fuera.`);
     if (pv.soloTexto.size) console.error(`ⓘ solo cambian en textos (interior, sin dependientes): ${[...pv.soloTexto].join(', ')}`);
     foto = { ficheros: pv.cambiados };
-    tests = r.tests;
+    const extra = extraPorHuecos({ cambiados: pv.cambiados, sinDominio: r.sinDominio, dominiosDe: (f) => dom.dominiosDe(ctx, f), existe: (f) => fs.existsSync(path.join(RAIZ, f)) });
+    if (extra.length) console.error(`ⓘ hay ficheros sin dominio o cambia la declaracion de dominios: entran ${extra.join(', ')} (lo mismo que mirara el CI).`);
+    tests = [...new Set([...r.tests, ...extra])];
     porque = r.afectados.length ? `dominios afectados: ${r.afectados.map((a) => `${a.dominio} (${a.motivo})`).join(', ')}` : 'ningún dominio afectado';
     const pq = dom.textoPreguntas(r.preguntas, { repetir: 'npm run test:afectados --' });
     if (pq) console.error(pq);
@@ -69,4 +86,5 @@ function main() {
   return r.status == null ? 1 : r.status;
 }
 
-process.exitCode = main();
+if (require.main === module) process.exitCode = main();
+module.exports = { extraPorHuecos, META };
