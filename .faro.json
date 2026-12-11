@@ -118,7 +118,8 @@
           "plugins/faro/hooks/lib/navegacion.js",
           "plugins/faro/hooks/lib/referencias.js",
           "plugins/faro/hooks/lib/grafo.js",
-          "plugins/faro/hooks/lib/ir-cli.js"
+          "plugins/faro/hooks/lib/ir-cli.js",
+          "plugins/faro/hooks/lib/integradas-cache.js"
         ],
         "tests": [
           "test/contexto-minimo.test.mjs",
@@ -126,7 +127,8 @@
           "test/guardas-recontexto.test.mjs",
           "test/referencias.test.mjs",
           "test/grafo-cableado.test.mjs",
-          "test/motor-prompt-sin-bloque-fijo.test.mjs"
+          "test/motor-prompt-sin-bloque-fijo.test.mjs",
+          "test/contexto-arranque.test.mjs"
         ]
       },
       "forja": {

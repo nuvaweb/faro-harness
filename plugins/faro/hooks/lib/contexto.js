@@ -20,6 +20,22 @@ const crypto = require('crypto');
 // Por debajo del corte de la plataforma (10.000) con margen: lo que pase de aqui no llega entero.
 const PRESUPUESTO_SESION = 8000;
 
+// La ruta del harness se da UNA vez (#81): repetida en cada linea eran ~90 caracteres por mencion.
+const RE_HARNESS = /(?:node\s+)?\.claude\/hooks\/harness\.js/g;
+function compactarRutasHarness(texto) {
+  const t = String(texto || '');
+  if ((t.match(RE_HARNESS) || []).length < 2) return t;
+  return `HARNESS: node .claude/hooks/harness.js (abajo, 'harness.js').\n${t.replace(RE_HARNESS, 'harness.js')}`;
+}
+
+// Senales de salud (atomicidad, ciclos): solo se dicen si EMPEORAN respecto a la ultima sesion (#81).
+// previo/actual: { clave: numero }. -> { mostrar: [claves], guardar: actual }
+function senalesQueEmpeoran(previo, actual) {
+  const p = previo || {};
+  const mostrar = Object.keys(actual || {}).filter((k) => !(k in p) || Number(actual[k]) > Number(p[k]));
+  return { mostrar, guardar: { ...actual } };
+}
+
 const huella = (s) => crypto.createHash('sha1').update(String(s)).digest('hex').slice(0, 16);
 
 /**
@@ -128,6 +144,6 @@ function yaDicho(estado, tipo, texto) {
 }
 
 module.exports = {
-  PRESUPUESTO_SESION, huella, unaLinea, presupuestar,
+  PRESUPUESTO_SESION, huella, unaLinea, presupuestar, compactarRutasHarness, senalesQueEmpeoran,
   dirEstado, rutaEstado, leerEstado, guardarEstado, reiniciarEstado, deltas, yaDicho,
 };

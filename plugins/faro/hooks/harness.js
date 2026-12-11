@@ -1422,6 +1422,18 @@ function avisoTestsPorDominio() {
   } catch { return []; }
 }
 
+// ATOMICIDAD y CICLOS en el arranque solo si EMPEORAN desde la ultima sesion (#81): decirlo cada vez
+// igual era ruido fijo. El detalle sigue en 'harness.js estado' / 'atomico' / 'codigo'.
+function senalesDeSalud(una) {
+  const a = atomicoLines(); const c = grafoLines();
+  const num = (l) => { const m = String(l[0] || '').match(/:\s*(\d+)/); return m ? Number(m[1]) : 0; };
+  const ruta = rutaObservado().replace(/observado-/, 'senales-');
+  let previo = null; try { previo = JSON.parse(fs.readFileSync(ruta, 'utf8')); } catch { previo = null; }
+  const r = contextoMod().senalesQueEmpeoran(previo, { atomicidad: num(a), ciclos: num(c) });
+  try { require('./lib/json-seguro.js').escribirJsonAtomico(ruta, r.guardar, 0o644); } catch { /* sin cache: se repite */ }
+  return [...(r.mostrar.includes('atomicidad') ? una(a, 320) : []), ...(r.mostrar.includes('ciclos') ? una(c, 320) : [])];
+}
+
 function indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloque, weekly }) {
   const CM = contextoMod();
   const una = (lineas, max = 400, donde = '') => { const t = CM.unaLinea(lineas, max, donde); return t ? [t] : []; };
@@ -1465,8 +1477,7 @@ function indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloqu
     ...grafoReglaLines(),
     ...grafoPendientesLines(),
     ...(!NO_INSTANCIA && !SIN_ADOPTAR ? avisoTestsPorDominio() : []),   // #178: una linea por version si el repo no declara dominios
-    ...una(atomicoLines(), 320),
-    ...una(grafoLines(), 320),
+    ...senalesDeSalud(una),
     ...una(kpiLines(), 300),
     ...una(planificacionLines(), 300),
     ...una(gestorAntiguoLines(), 300),
@@ -1624,7 +1635,7 @@ function cmdSession(opts = {}) {
   // Resumen ejecutivo compacto: presentalo al usuario al iniciar (situacion actual en 3-4 lineas).
   const resumen =
     `RESUMEN EJECUTIVO (presentalo brevemente al usuario al arrancar): ${estadoResumen() || 'sin iniciativa definida'}` +
-    ` · riesgos abiertos: ${risks}${g ? ` · git: rama '${g.branch}'${g.user ? `, usuario ${g.user}` : ''}, ${g.dirty} cambio(s) sin commitear` : ''}.`;
+    ` · riesgos abiertos: ${risks} (rama y cambios: linea Git).`;
   // SIN_ADOPTAR tambien queda fuera: a un repo que no usa FARO no "le falta el funcional" — no le
   // falta nada. Ese ATENCION le decia al agente que habia algo roto que arreglar.
   const funcionalL = (NO_INSTANCIA || SIN_ADOPTAR ? [] : [funcionalExists()
@@ -1649,7 +1660,7 @@ function cmdSession(opts = {}) {
   // SessionStart = INDICE (#127, #123). El bloque completo de abajo pasaba de 26.000 caracteres en un
   // repo de trabajo real: la plataforma corta a 10.000 y el modelo solo ve 2.000 de vista previa.
   if (!completo) {
-    emit(indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloque, weekly }).join('\n'), 'SessionStart', require('./lib/guardas-modo.js').guardasActivas() ? alert : undefined);
+    emit(contextoMod().compactarRutasHarness(indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloque, weekly }).join('\n')), 'SessionStart', require('./lib/guardas-modo.js').guardasActivas() ? alert : undefined);
     if (opts.ruta) sembrarDeltas(opts.ruta);
     return;
   }
@@ -1737,7 +1748,7 @@ function cmdSession(opts = {}) {
     : 'Agent teams NO activado en este repo (falta env.CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1" en .claude/settings.json) — sin el, no se pueden lanzar equipos de subagentes en paralelo.');
   // 'estado' (CLI, a peticion): texto plano para leerlo. 'status': el payload de hook de siempre.
   if (opts.texto) { console.log(lines.join('\n')); return; }
-  emit(lines.join('\n'), 'SessionStart', require('./lib/guardas-modo.js').guardasActivas() ? alert : undefined);
+  emit(contextoMod().compactarRutasHarness(lines.join('\n')), 'SessionStart', require('./lib/guardas-modo.js').guardasActivas() ? alert : undefined);
 }
 
 // Protocolo proactivo de specs/planes: en cada prompt el modelo recibe el inventario
