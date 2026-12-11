@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## 3.11.0 — 2026-12-12
+
+### Añadido
+- **La petición sale con todos sus datos, como su issue, en GitHub y en GitLab** (#96):
+  - **varias etiquetas**: las de la issue, las que declare el repo en `flujo.peticion.etiquetas` y las de `--etiqueta` (se puede repetir o separar por comas), sin repetir ninguna;
+  - **la del tipo se suma** si ninguna de ellas es ya de tipo. Si la issue trae su tipo, manda el suyo: en GitLab `tipo::` es exclusivo y no se pisa;
+  - en GitLab cada etiqueta usa el **nombre real del proyecto** (`App:Web`, no una nueva `app:web`);
+  - **asignada** a quien la abre y en el **hito** de la issue que cierra.
+- Lo que la forja rechace se avisa; la petición ya abierta no se deshace.
+
 ## 3.10.0 — 2026-12-11
 
 ### Añadido

@@ -104,13 +104,21 @@ test('validarPeticion: una peticion que cerraria varias issues -> un PR por issu
 });
 
 test('etiquetasDePeticion: hereda las de la issue, sin repetir', () => {
-  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'feat: x', etiquetasIssue: ['bug', 'app:web', 'bug'] }), { etiquetas: ['bug', 'app:web'] });
+  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'feat: x', etiquetasIssue: ['bug', 'app:web', 'bug'] }), { etiquetas: ['bug', 'app:web'], tipo: 'requerimiento' });
+});
+test('etiquetasDePeticion: suma las pedidas (config y --etiqueta) sin repetir por mayusculas', () => {
+  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'fix: x', etiquetasIssue: ['app:web'], extra: ['App:Web', 'prioridad:alta'] }), { etiquetas: ['app:web', 'prioridad:alta'], tipo: 'bug' });
+});
+test('esEtiquetaDeTipo: reconoce el tipo del catalogo en sus formas de cada forja', () => {
+  const cat = [{ slug: 'bug', github: 'bug' }, { slug: 'requerimiento', github: null }, { slug: 'urgente', transversal: true }];
+  for (const n of ['bug', 'faro:bug', 'tipo::Requerimiento', 'faro:requerimiento']) assert.equal(f.esEtiquetaDeTipo(n, cat), true, n);
+  for (const n of ['app:web', 'faro:urgente', 'enhancement']) assert.equal(f.esEtiquetaDeTipo(n, cat), false, n);
 });
 test('etiquetasDePeticion: sin issue, el SLUG de tipo del catalogo segun el titulo (la forja lo resuelve)', () => {
-  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'fix(guardas): algo' }), { tipo: 'bug' });
-  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'feat!: algo' }), { tipo: 'requerimiento' });
-  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'ci: algo' }), { tipo: 'infra' });
-  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'titulo libre' }), { tipo: 'tarea' });
+  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'fix(guardas): algo' }), { etiquetas: [], tipo: 'bug' });
+  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'feat!: algo' }), { etiquetas: [], tipo: 'requerimiento' });
+  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'ci: algo' }), { etiquetas: [], tipo: 'infra' });
+  assert.deepEqual(f.etiquetasDePeticion({ titulo: 'titulo libre' }), { etiquetas: [], tipo: 'tarea' });
 });
 test('validarPeticion: peticion ya abierta -> marca la existente para que pr crear solo suba commits', () => {
   assert.strictEqual(f.validarPeticion({ rama: 'feat/7-x', prAbierto: 'u', cierra: [7] }).existente, 'u');

@@ -55,15 +55,35 @@ module.exports = function (g) {
     try { const r = await api(issuePath(num)); return r.ok && r.body && Array.isArray(r.body.labels) ? r.body.labels.filter(Boolean) : []; } catch { return []; }
   }
   async function etiquetarPr(iid, pide = {}) {
-    let etiquetas = Array.isArray(pide) ? pide : (pide.etiquetas || []);
-    if (!etiquetas.length && pide.tipo && typeof g.resolverLabel === 'function') {
+    let etiquetas = Array.isArray(pide) ? [...pide] : [...(pide.etiquetas || [])];
+    // #96: cada etiqueta con el NOMBRE REAL del proyecto (GitLab distingue 'App:Web' de 'app:web' y
+    // crearia la segunda); sin repetir.
+    if (typeof g.labelsDelProyecto === 'function') {
+      const ex = await g.labelsDelProyecto(); const vistas = new Set(); const reales = [];
+      for (const e of etiquetas) { const n = (ex && ex.get(String(e).toLowerCase())) || e; if (!vistas.has(n.toLowerCase())) { vistas.add(n.toLowerCase()); reales.push(n); } }
+      etiquetas = reales;
+    }
+    // El tipo se SUMA, salvo que ya haya uno: 'tipo::' es exclusivo y el de la issue manda.
+    if (pide.tipo && typeof g.resolverLabel === 'function' && !etiquetas.some((e) => require('./flujo.js').esEtiquetaDeTipo(e, labelsCatalogo()))) {
       const def = (labelsCatalogo() || []).find((l) => l.slug === pide.tipo);
       const n = def ? await g.resolverLabel(def) : null;
-      if (n) etiquetas = [n];
+      if (n && !etiquetas.some((e) => e.toLowerCase() === n.toLowerCase())) etiquetas.push(n);
     }
     if (!iid || !etiquetas.length) return { ok: true, etiquetas: [] };
     const r = await api(mrPath(`/${iid}`), { method: 'PUT', body: { add_labels: etiquetas.join(',') } });
     return r.ok ? { ok: true, etiquetas } : { ok: false, msg: (r.body && r.body.message && JSON.stringify(r.body.message)) || `HTTP ${r.status}` };
+  }
+  // completarPr(iid, {hito}) -> {ok, asignado, hito, msg} (#96): la MR queda asignada a quien la abre y
+  // en el hito de su incidencia (milestone_id es el id global, no el iid).
+  async function completarPr(iid, { hito = null } = {}) {
+    if (!iid) return { ok: false, msg: 'sin MR' };
+    const yo = typeof g.me === 'function' ? await g.me() : null;
+    const body = {};
+    if (yo && yo.id != null) body.assignee_ids = [yo.id];
+    if (hito && hito.id != null) body.milestone_id = hito.id;
+    if (!Object.keys(body).length) return { ok: true, asignado: null, hito: null };
+    const r = await api(mrPath(`/${iid}`), { method: 'PUT', body });
+    return r.ok ? { ok: true, asignado: (yo && yo.login) || null, hito: body.milestone_id != null ? (hito.title || String(hito.number)) : null } : { ok: false, msg: (r.body && r.body.message && JSON.stringify(r.body.message)) || `HTTP ${r.status}` };
   }
   async function issueEstado(num) {
     if (!num) return null;
@@ -244,5 +264,5 @@ module.exports = function (g) {
     console.log(`✅ #${num} ampliado con ${subs.length} subtarea(s) — ${r.body.html_url}`);
   }
 
-  return { leerIssue, etiquetasIssue, etiquetarPr, leerComentarios, adjuntosDeIssue, issueEstado, existeIssue, comentarIssue, cerrarIssue, editarCuerpoIssue, hechosTareas, prsDeRama, prAbiertoDe, pedirRevision, publicarRelease, asegurarEtiquetaApp, cmdCerrarTarea, cmdMoverTarea, cmdAmpliarTarea };
+  return { leerIssue, etiquetasIssue, etiquetarPr, completarPr, leerComentarios, adjuntosDeIssue, issueEstado, existeIssue, comentarIssue, cerrarIssue, editarCuerpoIssue, hechosTareas, prsDeRama, prAbiertoDe, pedirRevision, publicarRelease, asegurarEtiquetaApp, cmdCerrarTarea, cmdMoverTarea, cmdAmpliarTarea };
 };
