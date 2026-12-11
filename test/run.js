@@ -32,6 +32,11 @@ process.env.CLAUDE_PLUGIN_DATA = path.join(dir, 'plugin-data');
 process.env.FARO_CACHE_DIR = process.env.FARO_CACHE_DIR || path.join(dir, 'cache-gates');
 // Git aislado (#169): sin firma ni identidad del usuario en ningun repo temporal de la suite.
 require('./aislar-git.cjs').aislarGit();
+// gh aislado (#88): sin token de FARO, credenciales recurre a 'gh auth token'. Con la sesion de gh del
+// desarrollador, los tests "sin credencial" encontraban token y salian a la red (en CI no hay sesion).
+process.env.GH_CONFIG_DIR = path.join(dir, 'gh');   // siempre: un GH_CONFIG_DIR propio del dev tambien es real
+// ...y 'gh auth token' lee el almacen de credenciales del sistema aun sin hosts.yml: se corta en FARO.
+process.env.FARO_SIN_GH = '1';
 // Marca de proceso (#177): los hijos heredan quien los lanzo; dentro de la bateria no se avisa de la bateria.
 process.env.FARO_PROC = process.env.FARO_PROC || `bateria-${process.pid}`;
 process.env.FARO_EN_BATERIA = '1';

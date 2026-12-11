@@ -432,13 +432,15 @@
         "descripcion": "Higiene de procesos y recursos de la batería: marca FARO_PROC, listado/limpieza de huérfanos, candado de batería y servidores de desarrollo",
         "codigo": [
           "plugins/faro/hooks/lib/procesos.js",
-          "plugins/faro/hooks/lib/servidores.js"
+          "plugins/faro/hooks/lib/servidores.js",
+          "test/run.js"
         ],
         "tests": [
           "test/procesos.test.mjs",
           "test/bateria-higiene.test.mjs",
           "test/lib-fixtures.test.mjs",
-          "test/servidores-dev.test.mjs"
+          "test/servidores-dev.test.mjs",
+          "test/aislar-gh.test.mjs"
         ]
       },
       "wizard": {

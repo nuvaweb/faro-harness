@@ -7,6 +7,11 @@
 ### Corregido
 - **El arranque de sesión, más corto y más rápido** (#81). Medido en el repo motor: de 10,5 s a unos 3,5 s y de ~6.400 a ~4.800 caracteres. La ruta del harness se da una vez y luego `harness.js`; ATOMICIDAD y CICLOS solo salen si empeoran desde la sesión anterior; el RESUMEN ya no repite la línea de git; en el motor desaparece «MODO TEMPLATE: commit directo permitido», que contradecía el flujo por rama y PR. Las ramas ya integradas se recuerdan por sha (`lib/integradas-cache.js`): antes era un `git merge-tree` por rama y dos veces cada una.
 
+## 3.8.13 — 2026-12-11
+
+### Corregido
+- **Los tests ya no dependen del `gh` del desarrollador** (#88). Sin token de FARO, las credenciales recurren a `gh auth token`; con una cuenta de `gh` iniciada en la máquina, los tests "sin credencial" encontraban token y salían a la red (fallaban en local y no en CI). `test/run.js` fija `GH_CONFIG_DIR` a un directorio propio de la batería, como ya hacía con la config de FARO.
+
 ## 3.8.12 — 2026-12-11
 
 ### Corregido
