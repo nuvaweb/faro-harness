@@ -41,7 +41,8 @@
           "test/tareas-ancladas-al-ciclo.test.mjs",
           "test/tareas-locales-sync.test.mjs",
           "test/campos-issue.test.mjs",
-          "test/anclar-con-hito.test.mjs"
+          "test/anclar-con-hito.test.mjs",
+          "test/refs-en-cuerpo-ancla.test.mjs"
         ]
       },
       "ciclo-spec": {
