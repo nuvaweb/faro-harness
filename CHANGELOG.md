@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+## 3.10.0 — 2026-12-11
+
+### Añadido
+- **Convención de PR/MR en tres niveles** (#94):
+  1. Manda la del repo, en su configuración (`flujo.peticion`): tipos admitidos, prefijo del ticket por tipo, alcance obligatorio y secciones obligatorias. Así un repo cumple la política de grupo de su forja sin que FARO traiga reglas de ninguna organización.
+  2. Si el repo no la define, se usa la plantilla de MR/PR que tenga (`.gitlab/merge_request_templates/`, `.github/pull_request_template.md`…); sus encabezados son las secciones obligatorias.
+  3. Si tampoco hay plantilla, se aplica el estándar FARO:
+     - título `tipo(alcance): PREFIJO-N descripción`;
+     - el prefijo sale del tipo, coherente con la etiqueta de la issue: `feat` → `FEAT`, `fix` → `BUG`, el resto → `TASK`;
+     - cuerpo con las secciones `## Ticket`, `## Qué cambia`, `## Por qué` y `## Cómo se probó`.
+- **`pr crear` comprueba el título y el cuerpo antes de subir nada**, para que no los rechace el CI cuando la petición ya está abierta:
+  - deduce el alcance del módulo más tocado;
+  - pone el ticket a partir de la issue (o el que se pase con `--ticket CLAVE-N`);
+  - si la convención no admite un tipo, usa el equivalente permitido (`docs` → `chore`, `fix` ↔ `bugfix`). El tipo sigue decidiendo la versión.
+- **El cuerpo tiene que explicar el cambio:**
+  - las secciones que faltan se redactan con los datos del cambio: los commits (Qué cambia), el objetivo de la issue (Por qué) y los tests tocados (Cómo se probó);
+  - una sección vacía o de relleno (`<…>`, `TODO`, `pendiente`) impide abrir la petición;
+  - una sección pobre da un aviso que dice cuál es y por qué (sin puntos, repite el título, no cita tests ni comandos);
+  - se aceptan nombres equivalentes de sección («Cómo se ha probado» = «Cómo se probó»).
+
 ## 3.9.0 — 2026-12-11
 
 ### Añadido
