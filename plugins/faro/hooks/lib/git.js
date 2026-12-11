@@ -3,7 +3,7 @@
 'use strict';
 const { execFileSync, spawnSync } = require('child_process');
 module.exports = function (ctx) {
-  const { fs, path, ROOT, ESTADO_FILE, DOC_PATHS, WORK_BRANCH_RE, PROTECTED_BRANCHES, BRANCH_TYPES, isProtected, isDone, NO_INSTANCIA, listFiles, fmtDate, parseEstado, labelSlugs } = ctx;
+  const { fs, path, ROOT, ESTADO_FILE, DOC_PATHS, WORK_BRANCH_RE, PROTECTED_BRANCHES, BRANCH_TYPES, isProtected, isDone, NO_INSTANCIA, IS_ENGINE, listFiles, fmtDate, parseEstado, labelSlugs } = ctx;
 
 
 // git via execFileSync (array de argumentos, sin shell): inmune a inyeccion y a
@@ -144,6 +144,15 @@ function integradaPorContenido(rama, base) {
   return arbolFusion !== null && arbolFusion === arbolBase;
 }
 
+// Fuera del repo (no se ensucia por abrir una sesion), una por repo, como el resto de caches de FARO.
+function rutaCacheIntegradas() {
+  // Carpeta del usuario, nunca el temporal compartido: otro usuario de la maquina podria sembrar la
+  // cache y hacer pasar ramas por integradas (sugerencias de borrado falsas).
+  const base = process.env.CLAUDE_PLUGIN_DATA || path.join(require('os').homedir(), '.cache', 'faro');
+  try { fs.mkdirSync(base, { recursive: true, mode: 0o700 }); } catch { /* se intenta escribir igual */ }
+  return path.join(base, `integradas-${String(ROOT).replace(/[^\w.-]+/g, '-')}.json`);
+}
+
 function gitFlow() {
   if (_flow !== undefined) return _flow;
   const g = gitInfo();
@@ -152,8 +161,9 @@ function gitFlow() {
   // develop remota, main local, main remota) MAS un for-each-ref para las features: hasta 5 procesos git
   // para algo que git contesta entero de una vez. Con antivirus de endpoint cada proceso cuesta ~500ms
   // medidos. Mismo resultado, validado contra la forma antigua; lo unico que cambia es el coste.
-  const refsRaw = git('for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin') || '';
-  const refs = new Set(refsRaw.split(/\r?\n/).map((r) => r.trim()).filter(Boolean));
+  const refsRaw = git('for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes/origin') || '';
+  const shaDe = new Map(refsRaw.split(/\r?\n/).map((r) => r.trim().split(' ')).filter((x) => x[0]));
+  const refs = new Set(shaDe.keys());
   const existe = (r) => refs.has(r);
   const developLocal = existe('refs/heads/develop');
   const developRemote = existe('refs/remotes/origin/develop');
@@ -176,12 +186,20 @@ function gitFlow() {
   let merged = [];
   let unmerged = features;
   if (integracion && features.length) {
-    const mergedRaw = git('branch', '--merged', integracion) || '';
-    const mergedSet = new Set(mergedRaw.split('\n').map((l) => l.replace(/^[*+ ]+/, '').trim()));
-    // Ancestro directo (merge normal) O contenido ya presente (squash/rebase merge).
-    const integrada = (f) => mergedSet.has(f) || integradaPorContenido(f, integracion);
-    merged = features.filter(integrada);
-    unmerged = features.filter((f) => !integrada(f));
+    // Ancestro directo (merge normal) O contenido ya presente (squash/rebase merge). Con cache por sha
+    // (#81): era un 'merge-tree' por rama y dos veces cada una, ~5 s del arranque en el repo motor.
+    const baseSha = shaDe.get(mainLocal ? `refs/heads/${mainName}` : `refs/remotes/origin/${mainName}`) || '';
+    let mergedSet = null;
+    const comprobar = (f) => {
+      if (!mergedSet) mergedSet = new Set((git('branch', '--merged', integracion) || '').split('\n').map((l) => l.replace(/^[*+ ]+/, '').trim()));
+      return mergedSet.has(f) || integradaPorContenido(f, integracion);
+    };
+    const rutaCache = rutaCacheIntegradas();
+    let previo = null; try { previo = JSON.parse(fs.readFileSync(rutaCache, 'utf8')); } catch { previo = null; }
+    const r = require('./integradas-cache.js').integradasConCache({ ramas: features.map((f) => ({ nombre: f, sha: shaDe.get(`refs/heads/${f}`) || '' })), baseSha, previo, comprobar });
+    if (mergedSet || !previo) { try { require('./json-seguro.js').escribirJsonAtomico(rutaCache, r.cache, 0o600); } catch { /* sin cache: se recalcula */ } }
+    merged = features.filter((f) => r.integradas.has(f));
+    unmerged = features.filter((f) => !r.integradas.has(f));
   }
   let aheadOfMain = 0;
   // -1 = NO se pudo comparar (rev-list fallo): jamas confundirlo con 0 (nada pendiente) — es la
@@ -351,7 +369,8 @@ function gitLines(compact, opts = {}) {
   if (!compact) lines.push(_forge.reglaPlataforma(f));
 
   if (NO_INSTANCIA) {
-    lines.push(`MODO TEMPLATE: commit directo en '${g.branch}' permitido (el ciclo rama -> PR a main aplica a las instancias).`);
+    // En el MOTOR tambien se trabaja por rama y PR (#81): decir aqui "commit directo permitido" contradecia la regla.
+    if (!IS_ENGINE) lines.push(`MODO TEMPLATE: commit directo en '${g.branch}' permitido (el ciclo rama -> PR a main aplica a las instancias).`);
     return lines;
   }
   if (!compact) {

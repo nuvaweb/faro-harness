@@ -35,7 +35,8 @@ function leerJson(ruta, porDefecto = {}) {
 function escribirJsonAtomico(ruta, datos, modo = 0o600) {
   const tmp = `${ruta}.${process.pid}.tmp`;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(datos, null, 2) + '\n', { mode: modo });
+    // 'wx': nunca sigue un fichero o enlace que ya este en esa ruta (otro usuario en un directorio compartido).
+    fs.writeFileSync(tmp, JSON.stringify(datos, null, 2) + '\n', { mode: modo, flag: 'wx' });
     try { fs.chmodSync(tmp, modo); } catch {}   // en Windows chmod puede no aplicar; no es fatal
     fs.renameSync(tmp, ruta);
     try { fs.chmodSync(ruta, modo); } catch {}

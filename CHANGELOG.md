@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.14 — 2026-12-11
+
+### Corregido
+- **El arranque de sesión, más corto y más rápido** (#81). Medido en el repo motor: de 10,5 s a unos 3,5 s y de ~6.400 a ~4.800 caracteres. La ruta del harness se da una vez y luego `harness.js`; ATOMICIDAD y CICLOS solo salen si empeoran desde la sesión anterior; el RESUMEN ya no repite la línea de git; en el motor desaparece «MODO TEMPLATE: commit directo permitido», que contradecía el flujo por rama y PR. Las ramas ya integradas se recuerdan por sha (`lib/integradas-cache.js`): antes era un `git merge-tree` por rama y dos veces cada una.
+
 ## 3.8.13 — 2026-12-11
 
 ### Corregido
