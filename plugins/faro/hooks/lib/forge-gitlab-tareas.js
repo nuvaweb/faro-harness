@@ -68,6 +68,12 @@ module.exports = function (g) {
     const r = await leerIssue(num);
     return r.ok ? r.body.state : null;
   }
+  // true / false (404: no existe en este proyecto) / null (no se pudo saber) (#71).
+  async function existeIssue(num) {
+    if (!num) return null;
+    const r = await leerIssue(num);
+    return r.ok ? true : (r.status === 404 ? false : null);
+  }
   async function comentarIssue(num, texto) {
     if (!num || !texto) return false;
     return !!(await api(`${issuePath(num)}/notes`, { method: 'POST', body: { body: texto } })).ok;
@@ -236,5 +242,5 @@ module.exports = function (g) {
     console.log(`✅ #${num} ampliado con ${subs.length} subtarea(s) — ${r.body.html_url}`);
   }
 
-  return { leerIssue, etiquetasIssue, etiquetarPr, leerComentarios, adjuntosDeIssue, issueEstado, comentarIssue, cerrarIssue, editarCuerpoIssue, hechosTareas, prsDeRama, prAbiertoDe, pedirRevision, publicarRelease, asegurarEtiquetaApp, cmdCerrarTarea, cmdMoverTarea, cmdAmpliarTarea };
+  return { leerIssue, etiquetasIssue, etiquetarPr, leerComentarios, adjuntosDeIssue, issueEstado, existeIssue, comentarIssue, cerrarIssue, editarCuerpoIssue, hechosTareas, prsDeRama, prAbiertoDe, pedirRevision, publicarRelease, asegurarEtiquetaApp, cmdCerrarTarea, cmdMoverTarea, cmdAmpliarTarea };
 };
