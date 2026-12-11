@@ -2,10 +2,15 @@
 
 ## [Unreleased]
 
-## 3.8.11 — 2026-12-11
+## 3.8.13 — 2026-12-11
 
 ### Corregido
 - **Los tests ya no dependen del `gh` del desarrollador** (#88). Sin token de FARO, las credenciales recurren a `gh auth token`; con una cuenta de `gh` iniciada en la máquina, los tests "sin credencial" encontraban token y salían a la red (fallaban en local y no en CI). `test/run.js` fija `GH_CONFIG_DIR` a un directorio propio de la batería, como ya hacía con la config de FARO.
+
+## 3.8.12 — 2026-12-11
+
+### Corregido
+- **Las tareas se cierran al integrar su PR/MR** (#71). `pr crear` pone `Closes #N` por defecto aunque el cuerpo diga `Refs #N`; `Refs` solo deja la tarea abierta con `--parcial`. Una petición sin número en la rama que solo cita con `Refs` se para hasta elegir. Cada tarea citada tiene que existir en el proyecto (nueva operación de forja `existeIssue`, GitHub y GitLab) y se avisa si el número de la rama no es el del cuerpo. Un PR abierto con `Refs` deja la tarea en revisión, y al arrancar se listan las **listas para cerrar**. Caso real: en un proyecto GitLab, 40 MR con solo `Refs` no cerraron ninguna issue.
 
 ## 3.8.10 — 2026-12-11
 

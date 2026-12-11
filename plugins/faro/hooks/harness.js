@@ -402,7 +402,7 @@ const { emit, decide, deny, ask, readStdin, listFiles, walkFiles, fmtDate, openR
 const _gitlib = require(path.join(__dirname, 'lib', 'git.js'))(CTX); Object.assign(CTX, _gitlib);
 const { git, gitWrite, limpiarIndexLockHuerfano, gitInfo, ramaActual, lastCommitOf, gitFlow, invalidarFlow, docDate, latest, folderLine, resolveRole, gitLines, tagLines, publicarRamaSiHaceFalta, ramaEsSoloGestion, docsSinCommitear } = _gitlib;
 // Colgadas del modulo (no del factory): el nombre de la rama es lo unico que necesitan.
-const { issueDeRama, conCierreDeIssue } = require('./lib/git.js');
+const { issueDeRama } = require('./lib/git.js');
 const _estado = require(path.join(__dirname, 'lib', 'estado.js'))(CTX); Object.assign(CTX, _estado);
 const { parseFrontmatter, informeExists, parseEstado, invalidarEstado, funcionalPath, funcionalExists, validateEstado } = _estado;
 let _kpis; const kpisMod = () => { if (!_kpis) { _kpis = require(path.join(__dirname, 'lib', 'kpis.js'))(CTX); Object.assign(CTX, _kpis); } return _kpis; };
@@ -3856,7 +3856,7 @@ async function cmdPrCrear(m) {
   const tituloPedido = val('--titulo'); const cuerpo = val('--cuerpo') || '';
   const head = git('rev-parse', '--abbrev-ref', 'HEAD');
   const autoMerge = CFG_FLUJO.auto_merge && !a.includes('--sin-auto-merge');
-  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>: <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--revisor <login>]... [--sin-auto-merge]`); process.exit(1); }
+  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>: <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--revisor <login>]... [--parcial] [--sin-auto-merge]`); process.exit(1); }
   // UNA nomenclatura (FARO 3.0): el titulo del PR es el commit que entra en main (squash) y decide la
   // version que publica el CI. Si no viene en Conventional, se normaliza desde el tipo de la rama.
   const titulo = FLUJO.tituloConventional(head, tituloPedido);
@@ -3870,10 +3870,22 @@ async function cmdPrCrear(m) {
   const tareaLib = require('./lib/tarea.js');
   // 'Refs #N' tambien ancla (#91 en su rama, #51 en cualquier rama): la peticion avanza esa tarea,
   // solo que no la cierra. Es la regla de los equipos que no quieren cerrar la tarea antes de tiempo.
-  const ancla = tareaLib.anclaDePeticion({ head, titulo, cuerpo });
-  const refs = ancla.cierra;
-  const referidas = ancla.referidas;
+  // CIERRE FIABLE (#71): por defecto la peticion CIERRA su tarea; 'Refs' solo con --parcial.
+  const parcial = a.includes('--parcial');
+  const plan = tareaLib.cuerpoDePeticion({ head, titulo, cuerpo, parcial });
+  const ancla = tareaLib.anclaDePeticion({ head, titulo, cuerpo: plan.cuerpo });
+  const refs = plan.cierra;
+  const referidas = plan.referidas;
   const soloRef = Boolean(issueDeRama(head)) && referidas.has(Number(issueDeRama(head)));
+  if (plan.bloqueo) { console.log(`No abro la peticion: ${plan.bloqueo}`); process.exit(1); }
+  for (const av of plan.avisos) console.log(`⚠ ${av}`);
+  // Cada tarea citada tiene que EXISTIR en este proyecto: un numero de otro sitio no liga nada.
+  if (typeof m.existeIssue === 'function') {
+    const noExisten = []; const sinSaber = [];
+    for (const n of plan.citadas) { let e = null; try { e = await m.existeIssue(String(n)); } catch { e = null; } if (e === false) noExisten.push(n); else if (e === null) sinSaber.push(n); }
+    if (noExisten.length) { console.log(`No abro la peticion: ${noExisten.map((n) => `#${n}`).join(', ')} no existe(n) como tarea en este proyecto (numero de otro sitio, o es una peticion). Corrige la rama o el cuerpo.`); process.exit(1); }
+    if (sinSaber.length) console.log(`ⓘ No pude comprobar que exista(n) ${sinSaber.map((n) => `#${n}`).join(', ')} (sin red o sin token): sigo.`);
+  }
   if (!ancla.anclada) {
     let soloGestion = false;
     try { soloGestion = ramaEsSoloGestion(base); } catch { soloGestion = false; }
@@ -3914,7 +3926,7 @@ async function cmdPrCrear(m) {
   }
   // El issue de la rama se CIERRA solo al fusionar, sin depender de que nadie se acuerde de
   // escribirlo: el numero ya viaja en '<tipo>/<N>-<slug>'.
-  const cuerpoFinal = conCierreDeIssue(cuerpoBase, head);
+  const cuerpoFinal = tareaLib.cuerpoDePeticion({ head, titulo, cuerpo: cuerpoBase, parcial }).cuerpo;
   const nIssue = issueDeRama(head);
   const r = await m.crearPr({ titulo, cuerpo: cuerpoFinal, head, base, revisores });
   if (r.sinToken) { console.log(`SIN_TOKEN: conectate -> node .claude/hooks/harness.js auth`); process.exit(2); }
@@ -3939,7 +3951,7 @@ async function cmdPrCrear(m) {
     else if (et && et.ok) console.log('  ⚠ La peticion sale sin etiqueta: el tipo no esta en el catalogo de la forja.');
     else console.log(`  ⚠ No pude etiquetar la peticion${et && et.msg ? `: ${et.msg}` : ''}.`);
   }
-  if (soloRef) console.log(`  ⓘ La peticion dice 'Refs #${nIssue}': al fusionarse la tarea #${nIssue} sigue ABIERTA (se avanza, no se termina). Cuando un PR la deje hecha, que diga "Closes #${nIssue}".`);
+  if (soloRef) console.log(`  ⓘ --parcial: la peticion dice 'Refs #${nIssue}' y al fusionarse la tarea #${nIssue} sigue ABIERTA. El PR que la termine, sin --parcial.`);
   else if (nIssue && cuerpoFinal !== cuerpo) console.log(`  Cierra la tarea #${nIssue} al fusionarse ("Closes #${nIssue}", anadido por el harness).`);
   else if (!nIssue && refs.size) console.log(`  Cierra ${[...refs].map((n) => `#${n}`).join(', ')} al fusionarse ("Closes" del cuerpo).`);
   else if (!nIssue && referidas.size) console.log(`  ⓘ La peticion dice 'Refs ${[...referidas].map((n) => `#${n}`).join(', ')}': al fusionarse sigue(n) ABIERTA(s). Cuando un PR la(s) deje hecha(s), que diga "Closes #N".`);
@@ -4330,7 +4342,7 @@ function avisosTareasDeCache() {
   if (!c) return [];
   const out = [];
   if ((c.hechasSinCerrar || []).length) out.push(`${c.hechasSinCerrar.length} tarea(s) HECHAS sin cerrar (su PR ya esta integrado): ${c.hechasSinCerrar.map((n) => `#${n}`).join(', ')} — cierralas con 'harness.js cerrar-tarea <N>' (las del Backlog, muevelas antes a su fase); en adelante, 'Closes #N' en el PR.`);
-  if ((c.mencionadas || []).length) out.push(`${c.mencionadas.length} tarea(s) ABIERTAS que un PR integrado menciona sin cerrarlas: ${c.mencionadas.map((n) => `#${n}`).join(', ')} — si estan hechas, 'harness.js cerrar-tarea <N>'; en adelante, 'Closes #N' en el PR.`);
+  if ((c.mencionadas || []).length) out.push(`${c.mencionadas.length} tarea(s) LISTAS PARA CERRAR (PR integrado que las cita con Refs y ninguno abierto): ${c.mencionadas.map((n) => `#${n}`).join(', ')} — si estan hechas, 'harness.js cerrar-tarea <N>'; en adelante, 'Closes #N' en el PR.`);
   // BANDEJA DE ENTRADA (#84): sin hito no es un fallo, es lo pendiente de triar (lo que llega de fuera).
   if ((c.bandeja || []).length) out.push(`${c.bandeja.length} en la BANDEJA DE ENTRADA sin triar (sin hito o 'reporte'): ${c.bandeja.slice(0, 8).map((n) => `#${n}`).join(', ')}${c.bandeja.length > 8 ? '…' : ''} — /faro:triaje (lista: harness.js triaje --bandeja).`);
   if ((c.sinEvidencia || []).length) out.push(`${c.sinEvidencia.length} tarea(s) cerradas SIN evidencia (ningun PR integrado las referencia): ${c.sinEvidencia.map((n) => `#${n}`).join(', ')} — confirma que se hicieron, o reabrelas.`);
