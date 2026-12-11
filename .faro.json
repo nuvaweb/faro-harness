@@ -44,7 +44,8 @@
           "test/campos-issue.test.mjs",
           "test/anclar-con-hito.test.mjs",
           "test/refs-en-cuerpo-ancla.test.mjs",
-          "test/asignar-sin-asignado.test.mjs"
+          "test/asignar-sin-asignado.test.mjs",
+          "test/cierre-fiable-pr.test.mjs"
         ]
       },
       "ciclo-spec": {

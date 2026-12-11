@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.12 — 2026-12-11
+
+### Corregido
+- **Las tareas se cierran al integrar su PR/MR** (#71). `pr crear` pone `Closes #N` por defecto aunque el cuerpo diga `Refs #N`; `Refs` solo deja la tarea abierta con `--parcial`. Una petición sin número en la rama que solo cita con `Refs` se para hasta elegir. Cada tarea citada tiene que existir en el proyecto (nueva operación de forja `existeIssue`, GitHub y GitLab) y se avisa si el número de la rama no es el del cuerpo. Un PR abierto con `Refs` deja la tarea en revisión, y al arrancar se listan las **listas para cerrar**. Caso real: en un proyecto GitLab, 40 MR con solo `Refs` no cerraron ninguna issue.
+
 ## 3.8.10 — 2026-12-11
 
 ### Corregido

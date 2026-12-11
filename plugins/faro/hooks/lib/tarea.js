@@ -59,6 +59,41 @@ function anclaDePeticion({ head, titulo, cuerpo }) {
   const referidas = referenciasDePr(pr);
   return { cierra, referidas, anclada: cierra.size > 0 || referidas.size > 0 };
 }
+// CUERPO DE UNA PETICION que se va a abrir (#71). Por defecto CIERRA la tarea de su rama ('Closes #N'):
+// 'Refs' solo deja la tarea abierta si se pide con --parcial. Caso real: un equipo que escribia solo
+// 'Refs #N' integro 40 MR sin cerrar ninguna issue. Puro: la existencia de 'citadas' se mira fuera.
+//   -> { cuerpo, cierra, referidas, citadas, avisos, bloqueo }   (bloqueo: texto si no se debe abrir)
+function cuerpoDePeticion({ head = '', titulo = '', cuerpo = '', parcial = false } = {}) {
+  const m = String(head).match(/^[^/]+\/(\d+)(?:-|$)/);
+  const n = m ? Number(m[1]) : null;
+  const antes = { title: titulo, body: cuerpo || '' };
+  const citadasAntes = new Set([...cierraExplicito(antes), ...referenciasDePr(antes)]);
+  const avisos = [];
+  let texto = String(cuerpo || '');
+  const anadir = (linea) => { texto = `${texto.trimEnd()}${texto.trim() ? '\n\n' : ''}${linea}`; };
+  if (n && citadasAntes.size && !citadasAntes.has(n)) {
+    avisos.push(`La rama es de la tarea #${n} pero el cuerpo cita ${[...citadasAntes].map((x) => `#${x}`).join(', ')}: comprueba cual es la buena.`);
+  }
+  if (n && parcial) {
+    if (!referenciasDePr(antes).has(n) && !cierraExplicito(antes).has(n)) anadir(`Refs #${n}`);
+  } else if (n) {
+    if (!cierraExplicito(antes).has(n)) {
+      if (referenciasDePr(antes).has(n)) avisos.push(`El cuerpo decia 'Refs #${n}': sin --parcial la peticion CIERRA la tarea al fusionarse. Si solo la avanza, repite con --parcial.`);
+      anadir(`Closes #${n}`);
+    }
+  }
+  const pr = { head: { ref: head }, title: titulo, body: texto };
+  const cierra = issuesDePr(pr);
+  const referidas = referenciasDePr(pr);
+  let bloqueo = null;
+  if (!n && !parcial && !cierra.size && referidas.size) {
+    const l = [...referidas].map((x) => `#${x}`).join(', ');
+    bloqueo = `La peticion solo cita ${l} con 'Refs': al fusionarse no cerraria nada. Si la termina, pon "Closes ${[...referidas].map((x) => `#${x}`).join(', Closes ')}" en --cuerpo; si solo la avanza, repite con --parcial.`;
+  }
+  const citadas = new Set([...cierra, ...referidas]);
+  if (n) citadas.add(n);
+  return { cuerpo: texto, cierra, referidas, citadas, avisos, bloqueo };
+}
 const fusionadoEnEntrega = (pr) => Boolean(pr && pr.merged_at && BASES_DE_ENTREGA.has(pr.base && pr.base.ref));
 const enBacklog = (issue) => Boolean(issue && issue.milestone && issue.milestone.title === NOMBRE_BACKLOG);
 
@@ -79,7 +114,8 @@ function evaluarTarea(issue, prs, { ramas = [] } = {}) {
   const n = Number(issue.number);
   const suyos = (prs || []).filter((p) => issuesDePr(p).has(n));
   const entregado = suyos.filter(fusionadoEnEntrega).sort((a, b) => String(b.merged_at).localeCompare(String(a.merged_at)))[0];
-  const abierto = suyos.find((p) => p.state === 'open');
+  // Un PR abierto que la cita con Refs tambien la tiene en revision: no esta lista para cerrar (#71).
+  const abierto = suyos.find((p) => p.state === 'open') || (prs || []).find((p) => p.state === 'open' && referenciasDePr(p).has(n));
   const base = { numero: n, titulo: issue.title || '', bug: esBug(issue), issue };
   const evidencia = entregado ? {
     pr: entregado.number, url: entregado.html_url || null, rama: entregado.head && entregado.head.ref,
@@ -186,4 +222,4 @@ function bandejaDeEntrada(issues, catalogo, ahora = Date.now()) {
     .sort((a, b) => (b.dias || 0) - (a.dias || 0));
 }
 
-module.exports = { bandejaDeEntrada, issuesDePr, soloReferencia, referenciasDePr, anclaDePeticion, evaluarTarea, reconciliar, comentarioDeCierre, marcarEnEstado, BASES_DE_ENTREGA, NOMBRE_BACKLOG };
+module.exports = { bandejaDeEntrada, cuerpoDePeticion, issuesDePr, soloReferencia, referenciasDePr, anclaDePeticion, evaluarTarea, reconciliar, comentarioDeCierre, marcarEnEstado, BASES_DE_ENTREGA, NOMBRE_BACKLOG };

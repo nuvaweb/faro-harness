@@ -20,7 +20,7 @@ harness.js terminar --confirmo   # lo ejecuta, tras confirmarlo con el usuario
 
 Encadena los pasos en orden y **cancela si la validación falla** (no abre nada a medias). La petición
 sale con su `Closes #N` si la rama está anclada a una tarea, así que se cierra sola al integrarse. **Sin tarea no se abre** (#71): si la rama no lleva número y el cuerpo no dice `Closes #N`, `pr crear` se niega, salvo que el cambio sea solo de gestión (faro/ESTADO.md, CHANGELOG, informes). En una rama de bug, el cuerpo lleva además `## Causa`, `## Arreglo` y `## Test`: el comentario de cierre los copia a la tarea.
-**Avanzar una tarea sin terminarla** (#91): si el cuerpo dice `Refs #N` (o `Parte de #N`) para el número de la propia rama, la petición queda anclada pero **no** cierra la tarea al integrarse. Úsalo cuando la rama `docs/96-…` solo deja un paso hecho; el PR que la termine dirá `Closes #96`. No hace falta anclar la rama a otra tarea ya cerrada.
+**Cerrar es lo normal** (#71): la petición **cierra** la tarea de su rama al integrarse (`Closes #N`), aunque el cuerpo diga `Refs #N`. Solo si el PR deja un paso hecho y la tarea sigue, usa `--parcial`: entonces va `Refs #N` y la tarea queda abierta; el PR que la termine va sin `--parcial`. Una petición sin número en la rama que solo cita con `Refs` se para hasta que elijas (`Closes #N` o `--parcial`). Cada tarea citada tiene que existir en este proyecto, y si el número de la rama no es el del cuerpo se avisa.
 Se niega solo si no hay ciclo que cerrar: rama protegida, ya integrada, o con petición ya abierta.
 
 Usa la mecánica detallada de abajo cuando necesites control fino (título y cuerpo redactados,

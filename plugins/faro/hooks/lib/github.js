@@ -130,18 +130,20 @@ module.exports = function (ctx) {
   // pr: lista los PRs abiertos YA FORMATEADO. Uso: harness.js pr [rama-destino].
   // Estado real de una tarea en la forja: 'open' | 'closed' | null (no se pudo consultar).
   // null NUNCA significa "esta mal": sin red o sin token no se bloquea el trabajo (ver ciclo.js).
-  async function issueEstado(num) {
+  // { status, j } de la issue, o null si no se pudo preguntar (sin token, sin red).
+  async function leerIssueGh(num) {
     const remote = git('remote', 'get-url', 'origin') || '';
     const m = remote.match(/[:/]([^/]+)\/([^/]+?)(?:\.git)?$/);
     const tok = ghToken();
     if (!m || !tok || !num) return null;
     try {
       const r = await fetch(`${ghApiBase()}repos/${m[1]}/${m[2]}/issues/${encodeURIComponent(num)}`, { headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' } });
-      if (!r.ok) return null;
-      const j = await r.json();
-      return (j && j.state) || null;
+      return { status: r.status, j: r.ok ? await r.json() : null };
     } catch { return null; }
   }
+  const issueEstado = async (num) => { const r = await leerIssueGh(num); return (r && r.j && r.j.state) || null; };
+  // true / false (no existe aqui, o es un PR) / null (no se pudo saber) (#71).
+  const existeIssue = async (num) => { const r = await leerIssueGh(num); if (!r) return null; if (r.j) return !r.j.pull_request; return r.status === 404 || r.status === 410 ? false : null; };
 
   // Cierra una tarea como COMPLETADA, dejando nota de por que. La usa 'consolidar' con el trabajo ya
   // integrado en develop. Devuelve true/false; nunca lanza (no romper una consolidacion por la API).
@@ -464,5 +466,5 @@ module.exports = function (ctx) {
   // ghApi/ghRepo salen tambien hacia fuera: otros modulos (el planificador, los comandos de
   // tareas) LEEN la forja con el mismo token del harness.
   const contrato = require('./github-contrato.js')({ ghApi, ghRepo, ghToken, ghHost, ensureUser });
-  return { CRED, crearPr, activarAutoMerge, etiquetasIssue, etiquetarPr, integrarPorPeticion, prAbiertoDe, prsDeRama,issueEstado, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
+  return { CRED, crearPr, activarAutoMerge, etiquetasIssue, etiquetarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
 };
