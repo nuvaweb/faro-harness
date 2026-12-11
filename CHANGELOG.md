@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.7 — 2026-12-11
+
+### Corregido
+- **`npm run test:afectados` ve los huecos de dominio en local** (#77). Si el cambio trae un fichero sin dominio (un módulo nuevo, un test nuevo sin declarar) o toca `.faro.json`/`faro/config.json`, ahora entra `test/tests-motor-dominios.test.mjs` y los tests nuevos sin declarar. Antes solo los veía el CI y los PR se quedaban en rojo (#68, #70). Función pura `extraPorHuecos` en `scripts/test-afectados.js`
+
 ## 3.8.6 — 2026-12-11
 
 ### Corregido
