@@ -127,7 +127,9 @@ module.exports = function () {
       const renovado = renovarSiCaduca(h, e);
       return renovado === undefined ? String(e.token) : renovado;   // undefined = no tocaba renovar
     }
-    if (/(^|\.)github\.com$/.test(h)) {
+    // FARO_SIN_GH=1 (bateria de tests, #88): 'gh auth token' lee el almacen del sistema aunque
+    // GH_CONFIG_DIR apunte a un directorio vacio; sin este corte los tests veian el gh real.
+    if (/(^|\.)github\.com$/.test(h) && process.env.FARO_SIN_GH !== '1') {
       try { const g = execFileSync('gh', ['auth', 'token'], { windowsHide: true, encoding: 'utf8', timeout: 6000, stdio: ['ignore', 'pipe', 'ignore'] }).trim(); if (g) return g; } catch {}
     }
     return null;

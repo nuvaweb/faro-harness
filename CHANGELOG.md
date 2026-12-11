@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## 3.8.11 — 2026-12-11
+
+### Corregido
+- **Los tests ya no dependen del `gh` del desarrollador** (#88). Sin token de FARO, las credenciales recurren a `gh auth token`; con una cuenta de `gh` iniciada en la máquina, los tests "sin credencial" encontraban token y salían a la red (fallaban en local y no en CI). `test/run.js` fija `GH_CONFIG_DIR` a un directorio propio de la batería, como ya hacía con la config de FARO.
+
 ## 3.8.10 — 2026-12-11
 
 ### Corregido
