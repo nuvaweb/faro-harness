@@ -220,7 +220,8 @@
           "test/estado-ci.test.mjs",
           "test/flujo-politica.test.mjs",
           "test/peticion-convencion.test.mjs",
-          "test/preparar-worktree.test.mjs"
+          "test/preparar-worktree.test.mjs",
+          "test/worktrees-borrado-robusto.test.mjs"
         ],
         "lento": []
       },

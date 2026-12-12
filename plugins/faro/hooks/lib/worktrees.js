@@ -179,15 +179,126 @@ function barrer(root, opts = {}) {
   if (!principal) return { borrados: [], pendientes: [] };
   ok(principal, ['worktree', 'prune']);                              // registros de carpetas ya borradas a mano
   const borrados = []; const pendientes = [];
+  const papelera = path.join(principal, CARPETA, PAPELERA);
   for (const w of clasificar(principal, opts)) {
     if (w.externo && !opts.externos) continue;
     if (w.motivo) { pendientes.push(w); continue; }
-    try { git(principal, ['worktree', 'remove', w.ruta]); borrados.push(w.nombre); }   // sin --force: git se niega si hubiera algo
-    catch { pendientes.push({ ...w, motivo: 'git no pudo borrarlo (en uso por otro proceso?)' }); continue; }
+    // #97: lo regenerable se borra ANTES y con reintentos: en Windows node_modules trae rutas de mas de 260
+    // caracteres y ficheros de solo lectura con los que `git worktree remove` fallaba.
+    apartarRegenerables(w.ruta, papelera, w.nombre);
+    const err = quitar(principal, w.ruta);
+    if (err !== null) {
+      const procs = typeof opts.procesos === 'function' ? opts.procesos() : listarProcesos();
+      pendientes.push({ ...w, motivo: motivoBloqueo(bloqueadores(w.ruta, procs), err) }); continue;
+    }
+    borrados.push(w.nombre);
     borrarRamaIntegrada(principal, w.rama);
   }
   ok(principal, ['worktree', 'prune']);
+  // Lo apartado (y lo que quedara de barridos anteriores) se borra en un proceso aparte: no se espera.
+  if (fs.existsSync(papelera)) (typeof opts.vaciar === 'function' ? opts.vaciar : vaciarPapelera)(papelera);
   return { borrados, pendientes };
+}
+
+// `git worktree remove` SIN --force (git sigue negandose si hubiera algo sin guardar). null si lo quito; si no, la
+// primera linea del error de git. core.longpaths para las rutas largas de Windows.
+function quitar(principal, ruta) {
+  try {
+    execFileSync('git', ['-c', 'core.longpaths=true', 'worktree', 'remove', ruta], { cwd: principal, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+    return null;
+  } catch (e) {
+    const txt = String((e && (e.stderr || e.message)) || '').split(/\r?\n/).map((l) => l.replace(/^(fatal|error): /, '').trim()).find(Boolean);
+    return txt || '';
+  }
+}
+
+// Aparta las carpetas IGNORADAS y REGENERABLES de un worktree que ya se ha decidido quitar (clasificar() ya
+// comprobo que no hay ignorados valiosos). Borrar node_modules son miles de ficheros: TARDA. Se MUEVEN a la
+// papelera (mismo disco: un renombrado, instantaneo) y vaciarPapelera() los borra aparte. Si el renombrado
+// falla (un fichero abierto), se borran aqui con reintentos, como ultimo recurso.
+function apartarRegenerables(ruta, papelera, nombre) {
+  let txt;
+  try { txt = git(ruta, ['status', '--ignored', '--porcelain', '--untracked-files=normal']); } catch { return; }
+  const rels = txt.split(/\r?\n/).filter((l) => l.startsWith('!! ')).map((l) => l.slice(3).trim().replace(/^"|"$/g, '')).filter((r) => r && regenerable(r));
+  const lote = path.join(papelera, `${nombre}-${Date.now()}`);
+  rels.forEach((rel, i) => {
+    const abs = path.join(ruta, rel.replace(/\/$/, ''));
+    if (!dentroDe(ruta, abs) || !fs.existsSync(abs)) return;
+    try { fs.mkdirSync(lote, { recursive: true }); fs.renameSync(abs, path.join(lote, rels.length === 1 ? path.basename(abs) : `${i}-${path.basename(abs)}`)); }
+    catch { borrarRegenerables(ruta, [rel]); }
+  });
+}
+
+// Vacia la papelera en un proceso APARTE y suelto (no se espera; sobrevive al hook). Node mismo, sin shell, con
+// la ruta como argumento. {esperar:true} la vacia aqui (pruebas, o quien quiera esperar). false si no habia nada.
+const PAPELERA = '.papelera';
+function vaciarPapelera(papelera, o = {}) {
+  if (!fs.existsSync(papelera)) return false;
+  if (o.esperar) { try { fs.rmSync(papelera, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} return true; }
+  try {
+    const hijo = require('child_process').spawn(process.execPath, ['-e', "require('fs').rmSync(process.argv[1],{recursive:true,force:true,maxRetries:10,retryDelay:500})", papelera], { detached: true, stdio: 'ignore', windowsHide: true });
+    hijo.on('error', () => {}); hijo.unref();
+  } catch {}
+  return true;
+}
+
+// Borra aqui (con reintentos) las rutas regenerables dadas; el ultimo recurso de apartarRegenerables().
+function borrarRegenerables(ruta, rels) {
+  for (const rel of rels) {
+    const abs = path.join(ruta, rel);
+    if (!dentroDe(ruta, abs)) continue;
+    try { fs.rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+    catch { if (process.platform === 'win32') { soloLecturaFuera(abs); try { fs.rmSync(abs, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch {} } }
+  }
+}
+function soloLecturaFuera(abs) {
+  let st; try { st = fs.lstatSync(abs); } catch { return; }
+  if (st.isSymbolicLink()) return;
+  try { fs.chmodSync(abs, 0o666 | (st.isDirectory() ? 0o111 : 0)); } catch {}
+  if (st.isDirectory()) { let hijos = []; try { hijos = fs.readdirSync(abs); } catch {} for (const h of hijos) soloLecturaFuera(path.join(abs, h)); }
+}
+
+// Procesos vivos: [{pid, nombre, ejecutable, linea, cwd}]. Windows: Win32_Process (ejecutable y linea de
+// ordenes; la carpeta de trabajo no la expone). Linux: /proc (cwd, exe, cmdline). Otros: ps. Nunca lanza.
+function listarProcesos() {
+  try {
+    if (process.platform === 'win32') {
+      const ps = 'Get-CimInstance Win32_Process | Select-Object ProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress';
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 20000, maxBuffer: 64 * 1024 * 1024 });
+      const j = JSON.parse(out || '[]');
+      return (Array.isArray(j) ? j : [j]).map((p) => ({ pid: p.ProcessId, nombre: p.Name, ejecutable: p.ExecutablePath || '', linea: p.CommandLine || '' }));
+    }
+    if (fs.existsSync('/proc/self')) {
+      return fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d)).map((d) => {
+        const lee = (fn) => { try { return fn(); } catch { return ''; } };
+        return { pid: Number(d), nombre: lee(() => fs.readFileSync(`/proc/${d}/comm`, 'utf8').trim()), ejecutable: lee(() => fs.readlinkSync(`/proc/${d}/exe`)),
+          cwd: lee(() => fs.readlinkSync(`/proc/${d}/cwd`)), linea: lee(() => fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').replace(/\0/g, ' ').trim()) };
+      });
+    }
+    const out = execFileSync('ps', ['-axo', 'pid=,comm=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 });
+    return out.split('\n').map((l) => l.trim().match(/^(\d+)\s+(\S+)\s*(.*)$/)).filter(Boolean).map((m) => ({ pid: Number(m[1]), nombre: path.basename(m[2]), linea: m[3] }));
+  } catch { return []; }
+}
+
+// Los procesos que tienen algo DENTRO del worktree: su carpeta de trabajo, su ejecutable o una ruta en su linea de
+// ordenes. Comparacion por prefijo de carpeta completa ('x' no casa con 'x-otro'); en Windows sin mayusculas.
+function bloqueadores(ruta, procesos = []) {
+  const win = process.platform === 'win32' || /^[A-Za-z]:[\\/]/.test(ruta);
+  const norm = (s) => { const n = String(s || '').replace(/\\/g, '/'); return win ? n.toLowerCase() : n; };
+  const raiz = norm(ruta).replace(/\/+$/, '');
+  const dentro = (s) => { const n = norm(s); return n === raiz || n.startsWith(`${raiz}/`); };
+  const enLinea = (s) => { const n = norm(s); let i = n.indexOf(raiz); while (i >= 0) { const c = n[i + raiz.length]; if (c === undefined || c === '/' || c === '"' || c === "'" || c === ' ') return true; i = n.indexOf(raiz, i + 1); } return false; };
+  return (procesos || []).filter((p) => p && p.pid !== process.pid && (dentro(p.cwd) || dentro(p.ejecutable) || enLinea(p.linea)));
+}
+
+// El motivo de un worktree que git no pudo quitar: quien lo bloquea y como pararlo. FARO no para nada solo.
+function motivoBloqueo(procs = [], err = '', plataforma = process.platform) {
+  const porGit = err ? ` (git: ${err})` : '';
+  if (!procs.length) return `git no pudo borrarlo${porGit}: algun fichero sigue abierto (un editor, una terminal dentro de la carpeta, un servidor de desarrollo o el antivirus). Cierralo y repite 'harness.js worktrees --limpiar'.`;
+  const lista = procs.slice(0, 5).map((p) => `${p.nombre || 'proceso'} (PID ${p.pid})`).join(', ') + (procs.length > 5 ? ` y ${procs.length - 5} mas` : '');
+  const ids = procs.map((p) => p.pid);
+  const parar = plataforma === 'win32' ? `Stop-Process -Id ${ids.join(',')}` : `kill ${ids.join(' ')}`;
+  return `git no pudo borrarlo${porGit}: lo bloquea ${lista}. Si es tuyo y ya no lo usas, paralo (${parar}) y repite 'harness.js worktrees --limpiar'.`;
 }
 
 // La rama de un worktree recien quitado, si su contenido ya esta en la base. `-d` basta tras un merge normal; tras
@@ -253,4 +364,4 @@ function cli(argv, { root, out = (t) => console.log(t) } = {}) {
   return 0;
 }
 
-module.exports = { CARPETA, LINEA_IGNORE, entradas, clasificar, barrer, regenerable, ignoradosValiosos, avisoCorto, gitignoreFalta, asegurarGitignore, cli };
+module.exports = { CARPETA, LINEA_IGNORE, entradas, clasificar, barrer, regenerable, bloqueadores, motivoBloqueo, listarProcesos, vaciarPapelera, ignoradosValiosos, avisoCorto, gitignoreFalta, asegurarGitignore, cli };
