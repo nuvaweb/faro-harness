@@ -21,7 +21,7 @@ const dir = (n) => path.join(MAIN, '.claude', 'worktrees', n);
 const OPTS = { edadMinimaMs: 0, actual: null };
 
 before(() => {
-  TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'faro-wtb-')));
+  TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'faro-wtb-')));
   const remoto = path.join(TMP, 'remoto.git');
   MAIN = path.join(TMP, 'repo');
   git(TMP, 'init', '-q', '--bare', remoto);
