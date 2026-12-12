@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## 3.12.0 — 2026-12-12
+
+### Añadido
+- **Crear y preparar worktrees, lo cree quien lo cree** (#100):
+  - `harness.js worktrees --crear <rama> [--base <ref>]` crea `.claude/worktrees/<rama>` y lo prepara.
+  - `--preparar [ruta]` prepara uno ya creado: copia del checkout principal los ignorados declarados en `.worktreeinclude` (el formato de Claude Code; nunca `node_modules` y sin pisar nada) e instala con el gestor del lockfile y el lockfile congelado. `worktrees.instalar` en `.faro.json` lo sustituye o, con `false`, lo desactiva.
+  - `--orca` deja el mismo script, sin dependencias, en `scripts/preparar-worktree.cjs` y lo engancha a `orca.yaml` (`scripts.setup`) sin pisar uno existente. Sirve igual para Conductor o a mano.
+  - Si el repo usa npm, sugiere pnpm (almacén global con enlaces: instalar y borrar casi al instante).
+
 ## 3.11.0 — 2026-12-12
 
 ### Añadido

@@ -230,6 +230,9 @@ function asegurarGitignore(root) {
 
 // ───────────────────────── comando `harness.js worktrees` ─────────────────────────
 function cli(argv, { root, out = (t) => console.log(t) } = {}) {
+  // Crear y preparar worktrees (#100): --preparar [ruta] | --crear <rama> [--base <ref>] | --orca.
+  const prep = require('./worktrees-preparar.js').cli(argv, { root, out });
+  if (prep !== null) return prep;
   if (argv.includes('--al-terminar')) { barrer(root); return 0; }     // hook SubagentStop: en silencio, nunca estorba
   if (argv.includes('--ignorar')) {
     out(asegurarGitignore(root) ? `Añadido ${LINEA_IGNORE} al .gitignore.` : `${LINEA_IGNORE} ya estaba en el .gitignore.`);

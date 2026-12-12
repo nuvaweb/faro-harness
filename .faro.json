@@ -196,7 +196,9 @@
           "plugins/faro/hooks/lib/migrar-layout.js",
           "plugins/faro/hooks/lib/estado-ci.js",
           "plugins/faro/hooks/lib/flujo.js",
-          "plugins/faro/hooks/lib/peticion.js"
+          "plugins/faro/hooks/lib/peticion.js",
+          "plugins/faro/hooks/lib/preparar-worktree.js",
+          "plugins/faro/hooks/lib/worktrees-preparar.js"
         ],
         "tests": [
           "test/desfase-integracion.test.mjs",
@@ -217,7 +219,8 @@
           "test/migrar-layout.test.mjs",
           "test/estado-ci.test.mjs",
           "test/flujo-politica.test.mjs",
-          "test/peticion-convencion.test.mjs"
+          "test/peticion-convencion.test.mjs",
+          "test/preparar-worktree.test.mjs"
         ],
         "lento": []
       },
