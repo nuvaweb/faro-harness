@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## 3.12.2 — 2026-12-12
+
+### Corregido
+- **Quitar un worktree es instantáneo** (#102). `git worktree remove` borra fichero a fichero y en Windows con un disco lento tardaba de 90 s a 7 min, incluso sin `node_modules`. Ahora un worktree de `.claude/worktrees/` ya decidido (limpio, integrado e inactivo) se mueve entero a la papelera, que es un renombrado en el mismo disco, y `git worktree prune` olvida su registro. La papelera se vacía aparte.
+- Si no se puede mover (un fichero abierto), se sigue como antes: apartar lo regenerable, `git worktree remove` y decir qué proceso lo bloquea. Los worktrees de fuera de `.claude/worktrees/` siguen con git.
+
 ## 3.12.1 — 2026-12-12
 
 ### Corregido

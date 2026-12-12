@@ -183,8 +183,13 @@ function barrer(root, opts = {}) {
   for (const w of clasificar(principal, opts)) {
     if (w.externo && !opts.externos) continue;
     if (w.motivo) { pendientes.push(w); continue; }
-    // #97: lo regenerable se borra ANTES y con reintentos: en Windows node_modules trae rutas de mas de 260
-    // caracteres y ficheros de solo lectura con los que `git worktree remove` fallaba.
+    // #102: lo de .claude/worktrees/ ya decidido se MUEVE entero a la papelera (mismo disco: un renombrado) y
+    // el prune final olvida su registro. `git worktree remove` borra fichero a fichero: minutos en Windows.
+    if (!w.externo && moverAPapelera(w.ruta, papelera, w.nombre, opts.mover)) {
+      borrados.push(w.nombre); ok(principal, ['worktree', 'prune']); borrarRamaIntegrada(principal, w.rama); continue;
+    }
+    // #97: si no se pudo mover (un fichero abierto), lo regenerable se aparta ANTES: en Windows node_modules
+    // trae rutas de mas de 260 caracteres y ficheros de solo lectura con los que `git worktree remove` fallaba.
     apartarRegenerables(w.ruta, papelera, w.nombre);
     const err = quitar(principal, w.ruta);
     if (err !== null) {
@@ -198,6 +203,13 @@ function barrer(root, opts = {}) {
   // Lo apartado (y lo que quedara de barridos anteriores) se borra en un proceso aparte: no se espera.
   if (fs.existsSync(papelera)) (typeof opts.vaciar === 'function' ? opts.vaciar : vaciarPapelera)(papelera);
   return { borrados, pendientes };
+}
+
+// Mueve la carpeta entera del worktree a la papelera. true si se movio; false si no se pudo (Windows lo niega
+// con un fichero abierto o una terminal dentro): entonces sigue el camino de git, con su diagnostico.
+function moverAPapelera(ruta, papelera, nombre, mover = fs.renameSync) {
+  try { fs.mkdirSync(papelera, { recursive: true }); mover(ruta, path.join(papelera, `${nombre}-${Date.now()}`)); return true; }
+  catch { return false; }
 }
 
 // `git worktree remove` SIN --force (git sigue negandose si hubiera algo sin guardar). null si lo quito; si no, la
