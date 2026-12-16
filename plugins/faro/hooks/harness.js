@@ -2812,6 +2812,7 @@ function cmdValidate() {
   // Worktrees de agentes (#251): sin .claude/worktrees/ en el .gitignore versionado aparecen como cambios sin seguimiento.
   // CI que gasta minutos de mas (cancelar superados, borradores): aviso, nunca bloquea.
   try { ciAhorro().avisos(ROOT).forEach((w) => flowWarns.push(`[ci] ${w}`)); } catch { /* el aviso es opcional */ }
+  try { generadosCi().avisos(ROOT, RAMA_PRINCIPAL).forEach((w) => flowWarns.push(w)); } catch { /* el aviso es opcional */ }
   try { if (require('./lib/worktrees.js').gitignoreFalta(ROOT)) flowWarns.push('[worktrees] falta .claude/worktrees/ en el .gitignore: node harness.js worktrees --ignorar'); } catch { /* el aviso es opcional */ }
   // Claves del gestor que ya no se usan (#218): un aviso, nunca un fallo.
   gestorAntiguoLines().forEach((w) => flowWarns.push(`[gestor] ${w.replace(/^ⓘ /, '')}`));
@@ -3707,6 +3708,7 @@ function gitlabCiYaml(plan, gates, iac) {
     // e2e (si el repo tiene suite): al integrarse en la principal y a mano, nunca en el MR.
     ...(ciAhorro().e2e(ROOT) ? ciAhorro().jobE2eGitlab(ciAhorro().e2e(ROOT), { rama: RAMA_PRINCIPAL, install: plan.install, citar: ymlComillas }) : []),
     ...gitlabIacJobs(plan, iac),
+    ...generadosCi().jobGitlab(ROOT, plan, RAMA_PRINCIPAL),
     ...calidadCi().jobGitlab(),
     '',
   ].join('\n');
@@ -3835,6 +3837,7 @@ function githubCiYaml(plan, gates, iac) {
     for (const c of ciAhorro().comandosE2e(e2e, plan.install)) lines.push(`      - run: ${c}`);
     for (let i = lines.length - 1; i >= inicio; i--) if (/^      - (uses|run): /.test(lines[i])) lines.splice(i + 1, 0, `        if: ${ciAhorro().SI_HAY_CODIGO_GH}`);
   }
+  lines.push(...generadosCi().jobGithub(ROOT, plan, RAMA_PRINCIPAL, ACCION_CHECKOUT, ymlValor));
   lines.push(...calidadCi().jobGithub(ACCION_CHECKOUT));
   lines.push('');
   return lines.join('\n');
@@ -3842,6 +3845,8 @@ function githubCiYaml(plan, gates, iac) {
 // Calidad medible (ub-mode): el job del CI corre una copia del script dentro del repo, porque el CI no
 // tiene el plugin. Es de FARO y se regenera en cada `harness.js ci` (lleva las versiones fijadas).
 const calidadCi = () => require(path.join(__dirname, 'lib', 'calidad-ci.js'));
+// Generados (informes, inventarios, *.gen.*): se regeneran en main y se publican; nunca se comparan en MR.
+const generadosCi = () => require(path.join(__dirname, 'lib', 'generados-ci.js'));
 function escribirScriptCalidad() {
   const q = calidadCi();
   const destino = path.join(ROOT, ...q.SCRIPT_CI.split('/'));
