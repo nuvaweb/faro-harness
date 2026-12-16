@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## 3.15.1 — 2026-12-16
+
+### Seguridad
+
+- **El artefacto del job «generados» ya no se lleva ficheros ocultos ni credenciales** (#110). Se lista fichero a fichero
+  (nunca un directorio nuevo entero) y quedan fuera los ocultos (`.env*`, `.npmrc`, cachés) y los de claves o credenciales
+  (`*.pem`, `*.key`, `id_rsa`, `credentials*`, `secrets*`). El artefacto lo descarga cualquiera con lectura del repo.
+
 ## 3.15.0 — 2026-12-16
 
 ### Cambiado
