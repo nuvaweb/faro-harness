@@ -10,7 +10,7 @@ const P = require('./preparar-worktree.js');
 const SCRIPT = 'scripts/preparar-worktree.cjs';
 const ORDEN_SETUP = `node ${SCRIPT}`;
 
-const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
 
 // La base por defecto: la rama por defecto del remoto (origin/HEAD), o origin/main.
 function baseDefecto(root) {

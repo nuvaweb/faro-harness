@@ -13,7 +13,7 @@ const INCLUDE = '.worktreeinclude';
 // Nunca se copian: se regeneran instalando o compilando (y copiarlos es justo lo lento).
 const REGENERABLES = /(^|\/)(node_modules|\.pnpm-store|dist|build|out|coverage|\.next|\.nuxt|\.astro|\.svelte-kit|\.turbo|\.cache|\.wrangler|\.vite|__pycache__|\.venv|venv|target)(\/|$)/;
 
-const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
 
 // El checkout principal de un worktree: la carpeta del git-common-dir.
 function principalDe(ruta) {
@@ -73,8 +73,8 @@ function copiar(principal, ruta, rels) {
 function ejecutarOrden(orden, cwd) {
   // En Windows npm/pnpm/yarn son .cmd: hace falta la shell; la orden es fija o la del propio repo.
   const r = typeof orden === 'string'
-    ? spawnSync(orden, { cwd, stdio: 'inherit', shell: true })
-    : spawnSync(orden[0], orden.slice(1), { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+    ? spawnSync(orden, { cwd, stdio: 'inherit', shell: true, windowsHide: true })
+    : spawnSync(orden[0], orden.slice(1), { cwd, stdio: 'inherit', shell: process.platform === 'win32', windowsHide: true });
   return r.status === 0;
 }
 
