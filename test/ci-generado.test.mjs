@@ -291,3 +291,51 @@ test('ci-ahorro: en el MR solo los tests afectados (vitest/jest); con un cambio 
   const otro = repo('tests-otro', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } })));
   assert.equal(A.enfocarTests(otro, g, 'gitlab'), null, 'sin runner conocido: suite completa siempre');
 });
+
+// Estandar FARO (trunk-based): todo entra en main por MR; los e2e corren al integrarse en main y a mano,
+// nunca en el MR. Produccion la despliega devops: el CI generado no despliega nada.
+test('ci e2e: con suite e2e, corre en main (y a mano) tras los gates, nunca en el MR; sin ella, no hay job', () => {
+  const conE2e = (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', 'test:e2e': 'playwright test' }, devDependencies: { '@playwright/test': '1' } }));
+  const gl = repo('ci-e2e-gl', 'git@gitlab.com:grupo/app.git', conE2e);
+  assert.strictEqual(run([HARNESS, 'ci'], gl).status, 0);
+  const y1 = fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8');
+  const job = y1.slice(y1.indexOf('\ne2e:'));
+  assert.ok(y1.includes('\ne2e:'), y1);
+  assert.match(job, /extends: gates\n  needs: \[gates\]\n  rules:\n    - if: \$CI_COMMIT_BRANCH == "main"\n  script:/, job);
+  assert.ok(!/merge_request_event/.test(job.split('\n\n')[0]), 'el e2e no corre en el MR');
+  assert.match(job, /CI_COMMIT_BEFORE_SHA/, 'un push a main solo de documentacion no lanza e2e');
+  assert.match(job, /npx playwright install --with-deps/);
+  assert.match(job, /- npm run test:e2e/);
+  const gh = repo('ci-e2e-gh', 'git@github.com:o/r.git', conE2e);
+  run([HARNESS, 'ci'], gh);
+  const y2 = fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(y2, /^  workflow_dispatch:$/m, 'se puede lanzar a mano');
+  assert.match(y2, /^  e2e:\n    needs: gates\n    if: github.event_name == 'push' \|\| github.event_name == 'workflow_dispatch'$/m, y2);
+  assert.match(y2, /- run: npm run test:e2e/);
+  const sin = repo('ci-sin-e2e', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], sin);
+  assert.ok(!/\ne2e:/.test(fs.readFileSync(path.join(sin, '.gitlab-ci.yml'), 'utf8')), 'sin suite e2e no se inventa un job');
+  assert.ok(!/deploy|wrangler deploy|terraform apply/.test(y1 + y2), 'el CI generado no despliega: es cosa de devops');
+});
+
+test('ci-ahorro: validate avisa de un CI con develop y de e2e que el CI no corre; calla con el generado', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const base = 'workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n      auto_cancel:\n        on_new_commit: interruptible\ndefault:\n  interruptible: true\n# $CI_MERGE_REQUEST_DRAFT\n';
+  assert.deepStrictEqual(A.revisarGitlab(base), []);
+  assert.match(A.revisarGitlab(base + 'x:\n  rules:\n    - if: $CI_COMMIT_BRANCH == "develop"\n').join(' '), /develop/);
+  assert.match(A.revisarGithub('ci.yml', 'on:\n  pull_request:\n    branches: [main, develop]\nconcurrency:\n  cancel-in-progress: true\n# .draft\n').join(' '), /develop/);
+  const dir = repo('ci-e2e-aviso', 'git@gitlab.com:grupo/app.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', e2e: 'cypress run' } })));
+  fs.writeFileSync(path.join(dir, '.gitlab-ci.yml'), base);
+  assert.match(A.avisos(dir).join(' '), /e2e/);
+  fs.rmSync(path.join(dir, '.gitlab-ci.yml'));
+  run([HARNESS, 'ci'], dir);
+  assert.deepStrictEqual(A.avisos(dir), [], 'el CI generado ya corre el e2e en main');
+  assert.deepStrictEqual(A.e2e(dir), { script: 'e2e', playwright: false });
+});
+
+test('ci GitLab: recomienda probar el MR contra main actual (merged results / merge train) a quien configura el proyecto', () => {
+  const dir = repo('ci-merged-results', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  const r = run([HARNESS, 'ci'], dir);
+  assert.match(r.stdout, /merged results/i);
+  assert.match(r.stdout, /merge train/i);
+});

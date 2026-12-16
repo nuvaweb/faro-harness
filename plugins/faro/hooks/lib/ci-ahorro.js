@@ -85,8 +85,46 @@ function reglasGitlab(rama, conPrincipal = true) {
 }
 
 
+// --- Flujo trunk-based: todo entra en main por MR, sin develop -------------------------------------
+// Un CI con reglas para develop es de un flujo antiguo: con FARO esa rama no existe (o no es de FARO).
+const RE_DEVELOP = /^[^#\n]*\bdevelop\b/m;
+const AVISO_DEVELOP = (f) => `${f} tiene reglas para develop: con FARO todo entra en main por MR (ramas cortas, sin develop). Si son de un flujo antiguo, quítalas.`;
+
+// --- e2e: al integrarse en main y a mano; nunca en el MR (el MR ya corre lo afectado) ---------------
+// Solo si el repo TIENE suite e2e: FARO no inventa un job. El despliegue a produccion es de devops: el CI
+// generado no despliega nada.
+const SCRIPTS_E2E = ['e2e:ci', 'test:e2e:ci', 'test:e2e', 'e2e'];
+function e2e(root) {
+  let pkg; try { pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { return null; }
+  const s = pkg.scripts || {};
+  const script = SCRIPTS_E2E.find((k) => s[k]);
+  if (!script) return null;
+  const deps = { ...(pkg.dependencies || {}), ...(pkg.devDependencies || {}) };
+  return { script, playwright: !!deps['@playwright/test'] || /\bplaywright\b/.test(s[script]) };
+}
+// Comandos del job: navegadores de Playwright (si hace falta) y el script, con el gestor del repo.
+function comandosE2e(e, install) {
+  const pm = (String(install || 'npm').trim().split(/\s+/)[0]) || 'npm';
+  const exec = pm === 'npm' ? 'npx' : `${pm} exec`;
+  return [...(install ? [install] : []), ...(e.playwright ? [`${exec} playwright install --with-deps`] : []), `${pm} run ${e.script}`];
+}
+// Un push a la principal solo de documentacion no lanza e2e. En un pipeline manual (web) no hay commit
+// anterior (ceros): corre siempre.
+const soloDocsPushGitlab = () => `if [ -n "$CI_COMMIT_BEFORE_SHA" ] && [ "$CI_COMMIT_BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && F=$(git diff --name-only "$CI_COMMIT_BEFORE_SHA" HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo "${MSG_DOCS}"; exit 0; fi`;
+const soloDocsPushGithub = () => `if F=$(git diff --name-only HEAD^1 HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo FARO_SOLO_DOCS=1 >> "$GITHUB_ENV"; echo "${MSG_DOCS}"; fi`;
+// Job de GitLab: hereda imagen, caché y before_script de gates; solo en la principal (push o manual) y
+// tras pasar los gates.
+function jobE2eGitlab(e, { rama, install, citar = (x) => x }) {
+  return ['', 'e2e:', '  extends: gates', '  needs: [gates]', '  rules:', `    - if: $CI_COMMIT_BRANCH == "${rama}"`, '  script:',
+    `    - ${citar(soloDocsPushGitlab())}`, ...comandosE2e(e, install).map((c) => `    - ${c}`)];
+}
+
+// Probar el MR contra la principal ACTUAL (no contra la de cuando se abrio): lo hace la forja, no el YAML.
+const AVISO_MERGED_RESULTS = 'Commits desfasados: activa «Merged results pipelines» (Settings > Merge requests) para que el pipeline del MR pruebe el resultado de fusionarlo con la principal actual; con Premium, «Merge trains» encola las fusiones y prueba cada una sobre las anteriores. Es un ajuste del proyecto: lo decide quien lo administra.';
+
 function revisarGitlab(txt) {
   const out = [];
+  if (RE_DEVELOP.test(txt)) out.push(AVISO_DEVELOP('.gitlab-ci.yml'));
   if (!/auto_cancel/.test(txt) || !/interruptible:\s*true/.test(txt)) out.push('.gitlab-ci.yml no cancela el pipeline superado: añade workflow:rules:auto_cancel (on_new_commit: interruptible en los MR) y default:interruptible: true.');
   if (!/CI_MERGE_REQUEST_DRAFT/.test(txt)) out.push('.gitlab-ci.yml lanza toda la batería en los MR en borrador: con $CI_MERGE_REQUEST_DRAFT == "true", deja los jobs pesados en when: manual (no en never: el pipeline verde dejaría fusionar sin gates).');
   return out;
@@ -97,6 +135,7 @@ function revisarGithub(nombre, txt) {
   const out = [];
   if (!/cancel-in-progress/.test(txt)) out.push(`${nombre} no cancela el run superado de un PR: añade concurrency con cancel-in-progress en pull_request.`);
   if (!/\.draft\b/.test(txt)) out.push(`${nombre} corre los jobs en PR en borrador: añade if: !github.event.pull_request.draft y el evento ready_for_review.`);
+  if (RE_DEVELOP.test(txt)) out.push(AVISO_DEVELOP(nombre));
   return out;
 }
 
@@ -112,6 +151,9 @@ function avisos(root) {
     const txt = leer(path.join(dir, f));
     if (txt) out.push(...revisarGithub(`.github/workflows/${f}`, txt));
   }
+  const e = e2e(root);
+  const textos = [gl || '', ...ficheros.map((f) => leer(path.join(dir, f)) || '')].join('\n');
+  if (e && (gl || ficheros.length) && !textos.includes(e.script)) out.push(`El repo tiene e2e (${e.script}) y el CI no los corre: deben correr al integrarse en main (y a mano), no en cada MR. \`harness.js ci\` genera ese job en un CI nuevo.`);
   out.push(...revisarTestsDb(root));
   return out;
 }
@@ -202,4 +244,4 @@ export async function plantilla(ext, crear) {
 }
 `;
 
-module.exports = { enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
+module.exports = { e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };

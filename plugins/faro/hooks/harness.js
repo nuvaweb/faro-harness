@@ -3704,6 +3704,8 @@ function gitlabCiYaml(plan, gates, iac) {
     '  script:',
     ...script.map((c) => `    - ${c}`),
     ...GITLAB_REGLAS,
+    // e2e (si el repo tiene suite): al integrarse en la principal y a mano, nunca en el MR.
+    ...(ciAhorro().e2e(ROOT) ? ciAhorro().jobE2eGitlab(ciAhorro().e2e(ROOT), { rama: RAMA_PRINCIPAL, install: plan.install, citar: ymlComillas }) : []),
     ...gitlabIacJobs(plan, iac),
     ...calidadCi().jobGitlab(),
     '',
@@ -3748,6 +3750,8 @@ function githubCiYaml(plan, gates, iac) {
     '  push:',
     `    branches: [${RAMA_PRINCIPAL}]`,
     '  merge_group:',
+    // a mano (Actions > Run workflow): suite completa y e2e sobre la principal cuando alguien lo pida
+    '  workflow_dispatch:',
     // un push nuevo al mismo PR cancela el run superado; en la rama principal nunca se cancela
     'concurrency:',
     '  group: ci-${{ github.event.pull_request.number || github.ref }}',
@@ -3817,6 +3821,20 @@ function githubCiYaml(plan, gates, iac) {
     }
     for (const g of [...(iac.terraform ? iac.terraform.gates : []), ...(iac.cloudflare ? iac.cloudflare.gates : [])]) lines.push(`      - run: ${g.run}`);
   }
+  // e2e (si el repo tiene suite): tras los gates, al integrarse en la principal o a mano; nunca en el PR.
+  const e2e = ciAhorro().e2e(ROOT);
+  if (e2e) {
+    lines.push('  e2e:', '    needs: gates', "    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'", '    runs-on: ubuntu-latest',
+      `    timeout-minutes: ${ciAhorro().TIMEOUT_MIN}`, '    steps:', `      - uses: ${ACCION_CHECKOUT}`, '        with:', '          fetch-depth: 2',
+      "      - if: github.event_name == 'push'", '        run: |', `          ${ciAhorro().soloDocsPushGithub()}`);
+    const inicio = lines.length;
+    for (const p of [...(plan.runtime.ghPre || []), ...(setup ? [setup] : [])]) {
+      lines.push(`      - uses: ${p.uses}`);
+      if (p.with) { lines.push('        with:'); for (const [k, v] of Object.entries(p.with)) lines.push(`          ${k}: ${ymlValor(v)}`); }
+    }
+    for (const c of ciAhorro().comandosE2e(e2e, plan.install)) lines.push(`      - run: ${c}`);
+    for (let i = lines.length - 1; i >= inicio; i--) if (/^      - (uses|run): /.test(lines[i])) lines.splice(i + 1, 0, `        if: ${ciAhorro().SI_HAY_CODIGO_GH}`);
+  }
   lines.push(...calidadCi().jobGithub(ACCION_CHECKOUT));
   lines.push('');
   return lines.join('\n');
@@ -3884,6 +3902,7 @@ function cmdCi() {
   // sugiere AQUI y no antes: exigirlo sin pipeline (proyecto recien creado, o repo documental que no
   // lo tendra nunca) bloquearia toda fusion. Ahora que el fichero existe, ya tiene sentido.
   if (f.forge === 'gitlab' && plan.runtime.cacheTareas) console.log('   ' + ciAhorro().AVISO_CACHE_PROTEGIDA);
+  if (f.forge === 'gitlab') console.log('   ' + ciAhorro().AVISO_MERGED_RESULTS);
   if (f.forge === 'gitlab') console.log('   Siguiente paso, cuando este commiteado y corriendo: `node .claude/hooks/harness.js exigir-pipeline` (un Maintainer/Owner) para que una peticion con el pipeline en ROJO no se pueda fusionar. Sin eso, el pipeline solo informa.');
   else if (f.forge === 'github') console.log('   Siguiente paso, cuando este commiteado y corriendo: en la proteccion de rama, marca este workflow como "required status check" (un admin) para que un PR en ROJO no se pueda mergear. Sin eso, el pipeline solo informa.');
   if (f.forge === 'github' && plan.mode === 'monorepo') cmdCiMonorepoGithub(false);

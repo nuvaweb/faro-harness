@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## 3.13.0 — 2026-12-16
+
 ### Añadido
 
 - Base de datos de tests como plantilla: si el repo tiene migraciones, `harness.js ci` cachea `.faro-cache/db`
@@ -20,6 +22,10 @@
   - si el cambio solo toca documentación (`*.md`, `docs/`; `faro/` no cuenta), los gates salen en verde sin instalar nada. Se decide dentro del job, no con filtros de rutas, que dejan checks obligatorios pendientes. Si git no puede calcular el diff, corre todo;
   - tope de 30 min por job (antes 60 en GitLab y 360 en GitHub) y `permissions: contents: read` en GitHub.
 - **`validate` avisa (`[ci]`) si el CI del repo no cancela los pipelines superados o lanza la batería completa en borradores.**
+- **Estándar trunk-based: todo entra en main por MR, sin develop.** Producción la despliega devops: el CI generado no despliega nada.
+  - e2e: si el repo tiene suite (`e2e`, `test:e2e`…; Playwright instala sus navegadores), el CI generado los corre al integrarse en main y a mano (GitHub: `workflow_dispatch`), tras los gates. Nunca en el MR, y no en un push a main solo de documentación. Sin suite e2e no se inventa un job;
+  - `validate` avisa (`[ci]`) si el CI tiene reglas para develop o si el repo tiene e2e que el CI no corre;
+  - en GitLab, `harness.js ci` recomienda activar «Merged results pipelines» (y «Merge trains» con Premium) para que el MR se pruebe contra la principal actual y no falle por commits desfasados.
 - **Disciplina de tests: con base de datos, migrar una vez y clonar por test** (`TEMPLATE` en Postgres, rollback o copia en SQLite), nunca reaplicar el init en cada test.
 
 ## 3.12.2 — 2026-12-12
