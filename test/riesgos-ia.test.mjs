@@ -134,7 +134,7 @@ test('sin declaracion y con IA detectada: un solo aviso que sugiere /faro:cumpli
 
 test('la skill cumplimiento-ia analiza, propone el nivel con evidencia y aplica declaracion, RAID y compliance', () => {
   const skill = fs.readFileSync(path.join(HOOKS, '..', 'skills', 'cumplimiento-ia', 'SKILL.md'), 'utf8');
-  for (const p of [/ia: \{/, /RIA:art\./, /gestion\/compliance\//, /anexo III/i, /art\. 50/, /art\. 5\b/, /validate/]) assert.match(skill, p);
+  for (const p of [/ia: \{/, /RIA:art\./, /governance\/compliance\//, /anexo III/i, /art\. 50/, /art\. 5\b/, /validate/]) assert.match(skill, p);
   const auditor = fs.readFileSync(path.join(HOOKS, '..', 'agents', 'auditor-faro.md'), 'utf8');
   assert.match(auditor, /cumplimiento-ia/);
 });
