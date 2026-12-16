@@ -436,6 +436,7 @@
           "test/gobernador.test.mjs",
           "test/ejecutar-pesado.test.mjs",
           "test/gates-comandos.test.mjs",
+          "test/tests-relacionados.test.mjs",
           "test/cache-gates.test.mjs",
           "test/dry-run.test.mjs",
           "test/gates-gobernados.test.mjs"
