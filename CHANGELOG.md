@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## 3.15.0 — 2026-12-16
+
+### Cambiado
+- **`pr crear` abre la petición en borrador** (GitHub `draft`, GitLab `Draft:`). Mientras está en borrador el CI no corre, así que los push intermedios no gastan minutos. Era la causa de pipelines repetidos de 15 min: MR abiertos listos y un push por paso. Para abrirla lista: `--listo`, o `"flujo": { "borrador": false }` / `FARO_PR_BORRADOR=0`. `terminar` la abre lista porque acaba de validar.
+
+### Añadido
+- **`pr listo`**: exige el árbol limpio y la validación local (`validate --gates`), sube lo pendiente, saca la petición del borrador (un solo pipeline) y activa el auto-merge. Si la validación falla, sigue en borrador. `--sin-validar` lo salta, con aviso.
+
 ## 3.14.1 — 2026-12-16
 
 ### Corregido
