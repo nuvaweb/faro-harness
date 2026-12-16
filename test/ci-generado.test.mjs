@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import url, { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const HOOKS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'faro', 'hooks');
@@ -158,4 +158,184 @@ test('ci: las reglas de GitLab usan la rama principal configurada, no un main fi
   const yml = fs.readFileSync(path.join(dir, '.gitlab-ci.yml'), 'utf8');
   assert.match(yml, /\$CI_COMMIT_BRANCH == "trunk"/);
   assert.ok(!/\$CI_COMMIT_BRANCH == "main"/.test(yml), `no debe quedar main fijo:\n${yml}`);
+});
+
+// Ahorro de minutos (lib/ci-ahorro.js): cancelar el pipeline superado y no gastar en borradores.
+test('ci GitLab: cancela el pipeline superado del MR (nunca en main) y deja manuales los jobs en borrador', () => {
+  const dir = repo('ci-ahorro-gitlab', 'git@gitlab.com:grupo/app.git', pkg({ lint: 'eslint .', test: 'vitest run' }));
+  const r = run([HARNESS, 'ci'], dir);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const yml = fs.readFileSync(path.join(dir, '.gitlab-ci.yml'), 'utf8');
+  assert.match(yml, /^workflow:\n  rules:\n    - if: \$CI_PIPELINE_SOURCE == "merge_request_event"\n      auto_cancel:\n        on_new_commit: interruptible\n    - if: \$CI_COMMIT_BRANCH == "main"\n      auto_cancel:\n        on_new_commit: none\n/m, yml);
+  assert.match(yml, /^default:\n  interruptible: true$/m, yml);
+  // gates y calidad: manuales en borrador (bloqueantes), nunca saltados
+  const borrador = yml.match(/- if: \$CI_MERGE_REQUEST_DRAFT == "true"\n      when: manual/g) || [];
+  assert.strictEqual(borrador.length, 2, `gates y calidad deben quedar manuales en borrador:\n${yml}`);
+  assert.ok(!/when: never/.test(yml), 'saltar los jobs en borrador dejaría fusionar sin gates');
+});
+
+test('ci GitLab con Turborepo: no comparte la caché protegida por su cuenta, avisa del compromiso', () => {
+  const dir = repo('ci-ahorro-turbo', 'git@gitlab.com:grupo/app.git', (d) => {
+    pkg({ test: 'turbo run test' })(d);
+    fs.writeFileSync(path.join(d, 'turbo.json'), '{}');
+  });
+  const r = run([HARNESS, 'ci'], dir);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /separate caches for protected branches/);
+  assert.ok(!/unprotect/.test(fs.readFileSync(path.join(dir, '.gitlab-ci.yml'), 'utf8')), 'unprotect deja a un MR envenenar la caché de main');
+});
+
+test('ci: un cambio solo de documentación sale en verde sin instalar (GitLab y GitHub), con tope de tiempo', () => {
+  const gl = repo('ci-docs-gl', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gl);
+  const y1 = fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8');
+  assert.ok(y1.indexOf('CI_MERGE_REQUEST_DIFF_BASE_SHA') < y1.indexOf('npm ci'), 'el salto va antes de instalar');
+  assert.match(y1, /timeout: 30m/);
+  const gh = repo('ci-docs-gh', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gh);
+  const y2 = fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(y2, /fetch-depth: 2/);
+  assert.match(y2, /FARO_SOLO_DOCS=1/);
+  assert.match(y2, /- run: .*npm run test(?: -- --changed "\$FARO_BASE"; else npm run test; fi')?\n        if: env.FARO_SOLO_DOCS != '1'/, y2);
+  assert.match(y2, /^permissions:\n  contents: read$/m);
+  assert.strictEqual((y2.match(/timeout-minutes: 30/g) || []).length, 2, 'gates y calidad');
+  assert.ok(!/paths-ignore|paths:/.test(y2), 'filtros de rutas dejan checks obligatorios pendientes');
+});
+
+test('ci-ahorro: validate avisa de un CI que no cancela superados ni respeta borradores, y calla con el generado', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  assert.strictEqual(A.revisarGitlab('stages: [gates]\ngates:\n  script: [x]\n').length, 2);
+  const dir = repo('ci-ahorro-ok', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], dir);
+  assert.deepStrictEqual(A.avisos(dir), []);
+  const gh = repo('ci-ahorro-gh', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gh);
+  assert.deepStrictEqual(A.avisos(gh), [], 'el workflow generado de GitHub ya cumple');
+  assert.strictEqual(A.revisarGithub('ci.yml', 'on:\n  pull_request:\njobs: {}\n').length, 2);
+  assert.deepStrictEqual(A.revisarGithub('l.yml', 'on:\n  pull_request_target:\n'), [], 'solo cuenta pull_request');
+});
+
+test('base de datos: con migraciones, el CI cachea la plantilla y se deja el módulo que la migra una sola vez', async () => {
+  const conDb = (d) => { pkg({ test: 'vitest run' })(d); fs.mkdirSync(path.join(d, 'db', 'migrations'), { recursive: true }); fs.writeFileSync(path.join(d, 'db', 'migrations', '001.sql'), 'create table t (id int);\n'); };
+  const gl = repo('db-gl', 'git@gitlab.com:grupo/app.git', conDb);
+  const r = run([HARNESS, 'ci'], gl);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8'), /key: db-\$CI_COMMIT_REF_SLUG\n +fallback_keys:\n +- db-\$CI_DEFAULT_BRANCH\n +paths:\n +- \.faro-cache\/db/);
+  const gh = repo('db-gh', 'git@github.com:o/r.git', conDb);
+  run([HARNESS, 'ci'], gh);
+  assert.ok(fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8').includes("key: db-${{ runner.os }}-${{ hashFiles('db/migrations/**') }}"));
+  // El módulo: migra una vez por huella, reutiliza, y una migración nueva da plantilla nueva (y borra la vieja).
+  const mod = path.join(gh, '.faro', 'db-plantilla.mjs');
+  assert.ok(fs.existsSync(mod), r.stdout);
+  const prev = process.cwd();
+  process.chdir(gh);
+  try {
+    const { plantilla } = await import(url.pathToFileURL(mod).href + '?v=1');
+    let creadas = 0;
+    const crear = (ruta) => { creadas++; fs.writeFileSync(ruta, 'db'); };
+    const a = await plantilla('.sqlite', crear);
+    assert.strictEqual(await plantilla('.sqlite', crear), a);
+    assert.strictEqual(creadas, 1, 'la segunda vez se reutiliza');
+    fs.writeFileSync(path.join(gh, 'db', 'migrations', '002.sql'), 'alter table t add x int;\n');
+    const b = await plantilla('.sqlite', crear);
+    assert.notStrictEqual(b, a);
+    assert.strictEqual(creadas, 2);
+    assert.ok(!fs.existsSync(a), 'la plantilla vieja se borra');
+  } finally { process.chdir(prev); }
+  // Sin migraciones: ni caché ni módulo.
+  const sin = repo('db-sin', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], sin);
+  assert.ok(!fs.existsSync(path.join(sin, '.faro', 'db-plantilla.mjs')));
+  assert.ok(!/faro-cache/.test(fs.readFileSync(path.join(sin, '.github', 'workflows', 'ci.yml'), 'utf8')));
+});
+
+test('ci-ahorro: validate avisa de los ficheros de test que migran desde cero y calla con los que usan la plantilla', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const migra = "import { migrate } from '../src/db.js';\nbeforeEach(async () => { await migrate(db); });\n";
+  const usaPlantilla = "import { nuevoPgliteMigrado } from './helpers.js';\nbeforeEach(async () => { db = await nuevoPgliteMigrado(); });\n";
+  const dir = repo('tests-db', 'git@gitlab.com:g/r.git', (d) => {
+    fs.mkdirSync(path.join(d, 'test'));
+    fs.writeFileSync(path.join(d, 'test', 'a.test.ts'), migra);
+    fs.writeFileSync(path.join(d, 'test', 'b.test.ts'), migra);
+    fs.writeFileSync(path.join(d, 'test', 'c.test.ts'), usaPlantilla);
+  });
+  const av = A.avisos(dir).join('\n');
+  assert.match(av, /2 fichero\(s\) de test montan la base aplicando todas las migraciones \(p\. ej\. test\/a\.test\.ts, test\/b\.test\.ts\)/);
+  assert.ok(!av.includes('c.test.ts'), 'el que usa la plantilla no cuenta');
+  const uno = repo('tests-db-uno', 'git@gitlab.com:g/r.git', (d) => { fs.mkdirSync(path.join(d, 'test')); fs.writeFileSync(path.join(d, 'test', 'migraciones.test.ts'), migra); });
+  assert.ok(!/montan la base/.test(A.avisos(uno).join('\n')), 'un solo fichero (el test de las propias migraciones) no es patrón');
+});
+
+test('ci-ahorro: en el MR solo los tests afectados (vitest/jest); con un cambio global o en main, la suite completa', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const dir = repo('tests-enfocados', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } })));
+  const g = { name: 'test', run: 'npm run test' };
+  const gl = A.enfocarTests(dir, g, 'gitlab');
+  assert.match(gl, /npm run test -- --changed "\$CI_MERGE_REQUEST_DIFF_BASE_SHA"; else npm run test; fi$/);
+  assert.match(A.enfocarTests(dir, g, 'github'), /--changed "\$FARO_BASE"/);
+  assert.equal(A.enfocarTests(dir, { name: 'lint', run: 'npm run lint' }, 'gitlab'), null, 'solo el gate de tests');
+  // Lo global fuerza la suite completa.
+  const re = new RegExp(A.GLOBAL_TESTS);
+  for (const f of ['package.json', 'pnpm-lock.yaml', 'vitest.config.ts', 'apps/api/tsconfig.json', 'prisma/schema.prisma', 'db/migrations/001.sql', 'test/setup.ts', 'test/helpers/db.ts', '.gitlab-ci.yml', '.github/workflows/ci.yml']) assert.ok(re.test(f), `global: ${f}`);
+  for (const f of ['src/usuarios.ts', 'test/usuarios.test.ts', 'README.md']) assert.ok(!re.test(f), `no global: ${f}`);
+  // El script real: rama enfocada con un cambio normal, completa con uno global, completa en main (sin base).
+  const sh = (base, cambios) => {
+    const r = spawnSync('sh', ['-c', `git() { [ "$1" = diff ] && printf '%s\\n' ${cambios}; return 0; }; npm() { echo "RUN $*"; }; ${gl}`], { encoding: 'utf8', env: { ...process.env, CI_MERGE_REQUEST_DIFF_BASE_SHA: base } });
+    return r.stdout;
+  };
+  assert.match(sh('abc', 'src/a.ts'), /RUN run test -- --changed abc/);
+  assert.match(sh('abc', 'pnpm-lock.yaml'), /RUN run test\n?$/);
+  assert.match(sh('', 'src/a.ts'), /RUN run test\n?$/);
+  const jest = repo('tests-jest', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } })));
+  assert.match(A.enfocarTests(jest, g, 'gitlab'), /--changedSince="\$CI_MERGE_REQUEST_DIFF_BASE_SHA"/);
+  const otro = repo('tests-otro', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } })));
+  assert.equal(A.enfocarTests(otro, g, 'gitlab'), null, 'sin runner conocido: suite completa siempre');
+});
+
+// Estandar FARO (trunk-based): todo entra en main por MR; los e2e corren al integrarse en main y a mano,
+// nunca en el MR. Produccion la despliega devops: el CI generado no despliega nada.
+test('ci e2e: con suite e2e, corre en main (y a mano) tras los gates, nunca en el MR; sin ella, no hay job', () => {
+  const conE2e = (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', 'test:e2e': 'playwright test' }, devDependencies: { '@playwright/test': '1' } }));
+  const gl = repo('ci-e2e-gl', 'git@gitlab.com:grupo/app.git', conE2e);
+  assert.strictEqual(run([HARNESS, 'ci'], gl).status, 0);
+  const y1 = fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8');
+  const job = y1.slice(y1.indexOf('\ne2e:'));
+  assert.ok(y1.includes('\ne2e:'), y1);
+  assert.match(job, /extends: gates\n  needs: \[gates\]\n  rules:\n    - if: \$CI_COMMIT_BRANCH == "main"\n  script:/, job);
+  assert.ok(!/merge_request_event/.test(job.split('\n\n')[0]), 'el e2e no corre en el MR');
+  assert.match(job, /CI_COMMIT_BEFORE_SHA/, 'un push a main solo de documentacion no lanza e2e');
+  assert.match(job, /npx playwright install --with-deps/);
+  assert.match(job, /- npm run test:e2e/);
+  const gh = repo('ci-e2e-gh', 'git@github.com:o/r.git', conE2e);
+  run([HARNESS, 'ci'], gh);
+  const y2 = fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(y2, /^  workflow_dispatch:$/m, 'se puede lanzar a mano');
+  assert.match(y2, /^  e2e:\n    needs: gates\n    if: github.event_name == 'push' \|\| github.event_name == 'workflow_dispatch'$/m, y2);
+  assert.match(y2, /- run: npm run test:e2e/);
+  const sin = repo('ci-sin-e2e', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], sin);
+  assert.ok(!/\ne2e:/.test(fs.readFileSync(path.join(sin, '.gitlab-ci.yml'), 'utf8')), 'sin suite e2e no se inventa un job');
+  assert.ok(!/deploy|wrangler deploy|terraform apply/.test(y1 + y2), 'el CI generado no despliega: es cosa de devops');
+});
+
+test('ci-ahorro: validate avisa de un CI con develop y de e2e que el CI no corre; calla con el generado', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const base = 'workflow:\n  rules:\n    - if: $CI_PIPELINE_SOURCE == "merge_request_event"\n      auto_cancel:\n        on_new_commit: interruptible\ndefault:\n  interruptible: true\n# $CI_MERGE_REQUEST_DRAFT\n';
+  assert.deepStrictEqual(A.revisarGitlab(base), []);
+  assert.match(A.revisarGitlab(base + 'x:\n  rules:\n    - if: $CI_COMMIT_BRANCH == "develop"\n').join(' '), /develop/);
+  assert.match(A.revisarGithub('ci.yml', 'on:\n  pull_request:\n    branches: [main, develop]\nconcurrency:\n  cancel-in-progress: true\n# .draft\n').join(' '), /develop/);
+  const dir = repo('ci-e2e-aviso', 'git@gitlab.com:grupo/app.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run', e2e: 'cypress run' } })));
+  fs.writeFileSync(path.join(dir, '.gitlab-ci.yml'), base);
+  assert.match(A.avisos(dir).join(' '), /e2e/);
+  fs.rmSync(path.join(dir, '.gitlab-ci.yml'));
+  run([HARNESS, 'ci'], dir);
+  assert.deepStrictEqual(A.avisos(dir), [], 'el CI generado ya corre el e2e en main');
+  assert.deepStrictEqual(A.e2e(dir), { script: 'e2e', playwright: false });
+});
+
+test('ci GitLab: recomienda probar el MR contra main actual (merged results / merge train) a quien configura el proyecto', () => {
+  const dir = repo('ci-merged-results', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  const r = run([HARNESS, 'ci'], dir);
+  assert.match(r.stdout, /merged results/i);
+  assert.match(r.stdout, /merge train/i);
 });

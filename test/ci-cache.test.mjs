@@ -90,7 +90,7 @@ test('python con solo pyproject.toml: cachea pip apuntando a pyproject; con uv.l
 
 test('YAML GitHub npm: setup-node con cache: npm', () => {
   const yml = generar(repo({ 'package.json': PKG, 'package-lock.json': '{}\n' }), GH);
-  assert.match(yml, /uses: actions\/setup-node@v7\n {8}with:\n(?: {10}.+\n)*? {10}cache: npm\n/, yml);
+  assert.match(yml, /uses: actions\/setup-node@v7\n(?: {8}if: .+\n)? {8}with:\n(?: {10}.+\n)*? {10}cache: npm\n/, yml);
 });
 
 test('YAML GitLab npm: variable de caché del gestor y cache por lockfile', () => {
@@ -104,7 +104,7 @@ test('YAML GitLab npm: variable de caché del gestor y cache por lockfile', () =
 test('turbo.json: GitHub restaura .turbo/cache (clave por commit, restore de la última) y GitLab la guarda por rama', () => {
   const fich = { 'package.json': PKG, 'package-lock.json': '{}\n', 'turbo.json': '{}\n' };
   const gh = generar(repo(fich), GH);
-  assert.match(gh, /uses: actions\/cache@v6\n {8}with:\n {10}path: \.turbo\/cache\n {10}key: turbo-\$\{\{ runner\.os \}\}-\$\{\{ github\.sha \}\}\n {10}restore-keys: turbo-\$\{\{ runner\.os \}\}-\n/, gh);
+  assert.match(gh, /uses: actions\/cache@v6\n(?: {8}if: .+\n)? {8}with:\n {10}path: \.turbo\/cache\n {10}key: turbo-\$\{\{ runner\.os \}\}-\$\{\{ github\.sha \}\}\n {10}restore-keys: turbo-\$\{\{ runner\.os \}\}-\n/, gh);
   assert.ok(gh.indexOf('actions/cache@v6') < gh.indexOf('run: npm ci'), 'la caché se restaura antes de los gates');
   const gl = generar(repo(fich), GL);
   assert.match(gl, /^ {2}cache:\n {4}- key:\n {8}files:\n {10}- package-lock\.json\n {6}paths:\n {8}- \.npm\n {4}- key: turbo-\$CI_COMMIT_REF_SLUG\n {6}fallback_keys:\n {8}- turbo-\$CI_DEFAULT_BRANCH\n {6}paths:\n {8}- \.turbo\/cache$/m, gl);

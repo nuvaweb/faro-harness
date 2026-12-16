@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## 3.13.0 — 2026-12-16
+
+### Añadido
+
+- Base de datos de tests como plantilla: si el repo tiene migraciones, `harness.js ci` cachea `.faro-cache/db`
+  en el CI y deja `.faro/db-plantilla.mjs`, que migra una sola vez por huella de las migraciones y
+  reutiliza la plantilla (copia en SQLite, `CREATE DATABASE … TEMPLATE` en Postgres). Si cambia una
+  migración, la plantilla se regenera sola.
+- CI generado (un solo paquete, Vitest o Jest): en el MR corren solo los tests afectados por el diff
+  (`--changed` / `--changedSince` contra la base del MR). Si el diff toca algo global (lockfile,
+  `package.json`, config de tests o TS, migraciones, setup/helpers de test, el propio CI) corre la suite
+  completa; en main y en la cola de fusión, siempre completa.
+- `validate` avisa `[ci]` cuando 2 o más ficheros de test montan la base aplicando todas las migraciones
+  en vez de copiar una plantilla (`migrate(`, `prisma migrate`, `drizzle-kit`, `alembic upgrade`…).
+- **El CI generado (`harness.js ci`) gasta muchos menos minutos, en GitLab y en GitHub:**
+  - un commit nuevo en el MR cancela el pipeline superado (GitLab: `workflow:rules:auto_cancel` + `interruptible`; GitHub ya lo hacía). En la rama principal nunca se cancela;
+  - en un MR en borrador (`$CI_MERGE_REQUEST_DRAFT`, GitLab ≥ 17.10) los jobs quedan manuales. No se saltan: un pipeline verde de borrador dejaría fusionar sin gates al quitar el borrador;
+  - si el cambio solo toca documentación (`*.md`, `docs/`; `faro/` no cuenta), los gates salen en verde sin instalar nada. Se decide dentro del job, no con filtros de rutas, que dejan checks obligatorios pendientes. Si git no puede calcular el diff, corre todo;
+  - tope de 30 min por job (antes 60 en GitLab y 360 en GitHub) y `permissions: contents: read` en GitHub.
+- **`validate` avisa (`[ci]`) si el CI del repo no cancela los pipelines superados o lanza la batería completa en borradores.**
+- **Estándar trunk-based: todo entra en main por MR, sin develop.** Producción la despliega devops: el CI generado no despliega nada.
+  - e2e: si el repo tiene suite (`e2e`, `test:e2e`…; Playwright instala sus navegadores), el CI generado los corre al integrarse en main y a mano (GitHub: `workflow_dispatch`), tras los gates. Nunca en el MR, y no en un push a main solo de documentación. Sin suite e2e no se inventa un job;
+  - `validate` avisa (`[ci]`) si el CI tiene reglas para develop o si el repo tiene e2e que el CI no corre;
+  - en GitLab, `harness.js ci` recomienda activar «Merged results pipelines» (y «Merge trains» con Premium) para que el MR se pruebe contra la principal actual y no falle por commits desfasados.
+- **Disciplina de tests: con base de datos, migrar una vez y clonar por test** (`TEMPLATE` en Postgres, rollback o copia en SQLite), nunca reaplicar el init en cada test.
+
 ## 3.12.2 — 2026-12-12
 
 ### Corregido

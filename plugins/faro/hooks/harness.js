@@ -2810,6 +2810,8 @@ function cmdValidate() {
   // ESTADO.md desfasado de la forja (#92): solo los avisos (el avance no es un aviso). Nunca bloquea.
   estadoForjaDeCache().filter((w) => /desfasado|Sin responsable|Hitos sin|Documentos sin/.test(w)).forEach((w) => flowWarns.push(`[estado] ${w.replace(/^⚠ /, '')}`));
   // Worktrees de agentes (#251): sin .claude/worktrees/ en el .gitignore versionado aparecen como cambios sin seguimiento.
+  // CI que gasta minutos de mas (cancelar superados, borradores): aviso, nunca bloquea.
+  try { ciAhorro().avisos(ROOT).forEach((w) => flowWarns.push(`[ci] ${w}`)); } catch { /* el aviso es opcional */ }
   try { if (require('./lib/worktrees.js').gitignoreFalta(ROOT)) flowWarns.push('[worktrees] falta .claude/worktrees/ en el .gitignore: node harness.js worktrees --ignorar'); } catch { /* el aviso es opcional */ }
   // Claves del gestor que ya no se usan (#218): un aviso, nunca un fallo.
   gestorAntiguoLines().forEach((w) => flowWarns.push(`[gestor] ${w.replace(/^ⓘ /, '')}`));
@@ -3577,6 +3579,7 @@ function codeMod() {
 // runner de verdad en cada peticion de integracion, no solo cuando alguien los corre en local.
 // DETERMINISTA (tabla fija de runtimes + tus comandos, cero improvisacion del modelo) y SEGURO POR
 // DISENO: si el fichero de CI YA EXISTE, no se toca — nunca sobrescribe lo que el equipo ya tiene.
+const ymlComillas = (s) => `'${String(s).replace(/'/g, "''")}'`;
 function ymlValor(v) {
   // Valor YAML minimo. Las VERSIONES van SIEMPRE entre comillas: sin ellas, '20.10' lo lee YAML como
   // numero y se convierte en 20.1 (una version que no existe) — bug clasico de los workflows.
@@ -3609,7 +3612,9 @@ function iacGates(plan) {
   return Object.keys(out).length ? out : null;
 }
 // Un job por herramienta (cada una con su imagen), en el mismo stage y con las mismas reglas que 'gates'.
-const GITLAB_REGLAS = ['  rules:', '    - if: $CI_PIPELINE_SOURCE == "merge_request_event"', `    - if: $CI_COMMIT_BRANCH == "${RAMA_PRINCIPAL}"`];
+// En un MR en borrador quedan manuales (ver lib/ci-ahorro.js): no gastan minutos hasta que hace falta.
+const ciAhorro = () => require(path.join(__dirname, 'lib', 'ci-ahorro.js'));
+const GITLAB_REGLAS = ciAhorro().reglasGitlab(RAMA_PRINCIPAL);
 // CACHE en GitLab (#18): una entrada = forma de mapa (la de siempre); varias = lista. La de dependencias va
 // por lockfile; la de tareas (Turborepo/Nx) por rama, con la de la rama principal de respaldo.
 function gitlabCacheYaml(entradas) {
@@ -3624,8 +3629,14 @@ function gitlabCacheYaml(entradas) {
 }
 function gitlabCachesDe(rt, conTareas) {
   const out = [];
+  // Sin unprotect a proposito: compartir la caché de la rama protegida con los MR deja que quien abre un
+  // MR (y puede editar este YAML) envenene lo que luego reutiliza main. Esa decision es del responsable
+  // del proyecto (AVISO_CACHE_PROTEGIDA), no del generador.
   if (rt.gitlabCache) out.push({ files: [].concat(rt.gitlabCache.key), paths: rt.gitlabCache.paths });
   if (conTareas && rt.cacheTareas) out.push({ key: `${rt.cacheTareas.id}-$CI_COMMIT_REF_SLUG`, fallback: [`${rt.cacheTareas.id}-$CI_DEFAULT_BRANCH`], paths: [rt.cacheTareas.dir] });
+  // Plantilla de la base de tests: la huella de las migraciones va en el nombre del fichero, asi que una
+  // cache vieja nunca se usa por error; la de main sirve a los MR mientras no cambien las migraciones.
+  if (conTareas && ciAhorro().baseDeDatos(ROOT)) out.push({ key: 'db-$CI_COMMIT_REF_SLUG', fallback: ['db-$CI_DEFAULT_BRANCH'], paths: [ciAhorro().CACHE_DB] });
   return out;
 }
 const gitlabVarsYaml = (vars) => Object.entries(vars || {}).map(([k, v]) => `    ${k}: ${JSON.stringify(String(v))}`);
@@ -3659,7 +3670,7 @@ function gitlabCiYaml(plan, gates, iac) {
   const filtro = plan.filtroCambios
     ? [`'export ${plan.filtroCambios}=""; if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"; export ${plan.filtroCambios}="--filter=...[origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME]"; fi'`]
     : [];
-  const script = [...(plan.install ? [plan.install] : []), ...filtro, ...gates.map((g) => g.run)];
+  const script = [ymlComillas(ciAhorro().soloDocsGitlab()), ...(plan.install ? [plan.install] : []), ...filtro, ...gates.map((g) => (plan.mode !== 'monorepo' && ciAhorro().enfocarTests(ROOT, g, 'gitlab')) ? ymlComillas(ciAhorro().enfocarTests(ROOT, g, 'gitlab')) : g.run)];
   // Gestor que no trae la imagen (pnpm, #143): before_script lo habilita y cache guarda su store.
   const before = plan.runtime.gitlabBefore || [];
   const variables = [
@@ -3680,6 +3691,8 @@ function gitlabCiYaml(plan, gates, iac) {
     '# Settings > CI/CD — pero asume despliegue en contenedores sobre Kubernetes; si tu proyecto no',
     '# encaja ahi (una libreria, un CLI, un sitio estatico), este fichero explicito es la opcion.',
     ...(plan.filtroCambios ? [NOTA_FILTRO_CI] : []),
+    ...ciAhorro().workflowGitlab(RAMA_PRINCIPAL),
+    '',
     'stages: [gates]',
     '',
     'gates:',
@@ -3691,6 +3704,8 @@ function gitlabCiYaml(plan, gates, iac) {
     '  script:',
     ...script.map((c) => `    - ${c}`),
     ...GITLAB_REGLAS,
+    // e2e (si el repo tiene suite): al integrarse en la principal y a mano, nunca en el MR.
+    ...(ciAhorro().e2e(ROOT) ? ciAhorro().jobE2eGitlab(ciAhorro().e2e(ROOT), { rama: RAMA_PRINCIPAL, install: plan.install, citar: ymlComillas }) : []),
     ...gitlabIacJobs(plan, iac),
     ...calidadCi().jobGitlab(),
     '',
@@ -3735,23 +3750,38 @@ function githubCiYaml(plan, gates, iac) {
     '  push:',
     `    branches: [${RAMA_PRINCIPAL}]`,
     '  merge_group:',
+    // a mano (Actions > Run workflow): suite completa y e2e sobre la principal cuando alguien lo pida
+    '  workflow_dispatch:',
     // un push nuevo al mismo PR cancela el run superado; en la rama principal nunca se cancela
     'concurrency:',
     '  group: ci-${{ github.event.pull_request.number || github.ref }}',
     "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+    // el token del workflow solo lee: nada de lo generado escribe en el repo
+    'permissions:',
+    '  contents: read',
     'jobs:',
     '  gates:',
     "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft",
     '    runs-on: ubuntu-latest',
+    `    timeout-minutes: ${ciAhorro().TIMEOUT_MIN}`,
     ...(plan.filtroCambios ? ['    env:', `      ${plan.filtroCambios}: "${'$'}{{ github.event_name == 'pull_request' && format('--filter=...[origin/{0}]', github.base_ref) || '' }}"`] : []),
     '    steps:',
     `      - uses: ${ACCION_CHECKOUT}`,
-    // el filtro por cambios compara con la rama destino: necesita la historia, no un clon superficial
-    ...(plan.filtroCambios ? ['        with:', '          fetch-depth: 0'] : []),
+    // el filtro por cambios compara con la rama destino: necesita la historia, no un clon superficial.
+    // Sin filtro basta con 2: el commit de fusion del PR y su padre (la rama destino), para el salto de docs.
+    '        with:', `          fetch-depth: ${plan.filtroCambios ? 0 : 2}`,
+    "      - if: github.event_name == 'pull_request'",
+    '        run: |',
+    `          ${ciAhorro().soloDocsGithub()}`,
   ];
+  // Desde aqui, cada paso del job gates se omite si el cambio es solo documentacion (el job sale en verde).
+  const inicioPasos = lines.length;
   // Caché de Turborepo/Nx (#18): clave por commit y restauración de la más reciente; una tarea con las mismas
   // entradas ya validada no se repite.
   const t = plan.runtime.cacheTareas;
+  const db = ciAhorro().baseDeDatos(ROOT);
+  if (db) lines.push(`      - uses: ${ACCION_CACHE}`, '        with:', `          path: ${ciAhorro().CACHE_DB}`,
+    `          key: db-${'$'}{{ runner.os }}-${'$'}{{ hashFiles('${db.migraciones}/**') }}`);
   if (t) lines.push(`      - uses: ${ACCION_CACHE}`, '        with:', `          path: ${t.dir}`,
     `          key: ${t.id}-${'$'}{{ runner.os }}-${'$'}{{ github.sha }}`, `          restore-keys: ${t.id}-${'$'}{{ runner.os }}-`);
   // Gestor que no trae el runner (pnpm, #143): va ANTES de setup-node, que lo necesita para cachear.
@@ -3768,11 +3798,15 @@ function githubCiYaml(plan, gates, iac) {
     for (const [k, v] of Object.entries(setup.with)) lines.push(`          ${k}: ${ymlValor(v)}`);
   }
   if (plan.install) lines.push(`      - run: ${plan.install}`);
-  for (const g of gates) lines.push(`      - run: ${g.run}`);
+  for (const g of gates) {
+    const enfocado = plan.mode !== 'monorepo' && ciAhorro().enfocarTests(ROOT, g, 'github');
+    lines.push(`      - run: ${enfocado ? ymlComillas(enfocado) : g.run}`);
+  }
+  for (let i = lines.length - 1; i >= inicioPasos; i--) if (/^      - (uses|run): /.test(lines[i])) lines.splice(i + 1, 0, `        if: ${ciAhorro().SI_HAY_CODIGO_GH}`);
   if (iac) {
     // Job aparte, sin filtros paths (un check obligatorio omitido bloquea el auto-merge) y sin credenciales.
     const conPasos = (p) => { lines.push(`      - uses: ${p.uses}`); if (p.with) { lines.push('        with:'); for (const [k, v] of Object.entries(p.with)) lines.push(`          ${k}: ${ymlValor(v)}`); } };
-    lines.push('  iac:', "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft", '    runs-on: ubuntu-latest', '    steps:', `      - uses: ${ACCION_CHECKOUT}`);
+    lines.push('  iac:', "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft", '    runs-on: ubuntu-latest', `    timeout-minutes: ${ciAhorro().TIMEOUT_MIN}`, '    steps:', `      - uses: ${ACCION_CHECKOUT}`);
     if (iac.terraform) {
       lines.push(`      - uses: ${iac.terraform.binario === 'tofu' ? 'opentofu/setup-opentofu@v1' : 'hashicorp/setup-terraform@v3'}`);
       // Providers en caché por el lock (#18): init deja de descargarlos en cada run.
@@ -3786,6 +3820,20 @@ function githubCiYaml(plan, gates, iac) {
       if (plan.install) lines.push(`      - run: ${plan.install}`);
     }
     for (const g of [...(iac.terraform ? iac.terraform.gates : []), ...(iac.cloudflare ? iac.cloudflare.gates : [])]) lines.push(`      - run: ${g.run}`);
+  }
+  // e2e (si el repo tiene suite): tras los gates, al integrarse en la principal o a mano; nunca en el PR.
+  const e2e = ciAhorro().e2e(ROOT);
+  if (e2e) {
+    lines.push('  e2e:', '    needs: gates', "    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'", '    runs-on: ubuntu-latest',
+      `    timeout-minutes: ${ciAhorro().TIMEOUT_MIN}`, '    steps:', `      - uses: ${ACCION_CHECKOUT}`, '        with:', '          fetch-depth: 2',
+      "      - if: github.event_name == 'push'", '        run: |', `          ${ciAhorro().soloDocsPushGithub()}`);
+    const inicio = lines.length;
+    for (const p of [...(plan.runtime.ghPre || []), ...(setup ? [setup] : [])]) {
+      lines.push(`      - uses: ${p.uses}`);
+      if (p.with) { lines.push('        with:'); for (const [k, v] of Object.entries(p.with)) lines.push(`          ${k}: ${ymlValor(v)}`); }
+    }
+    for (const c of ciAhorro().comandosE2e(e2e, plan.install)) lines.push(`      - run: ${c}`);
+    for (let i = lines.length - 1; i >= inicio; i--) if (/^      - (uses|run): /.test(lines[i])) lines.splice(i + 1, 0, `        if: ${ciAhorro().SI_HAY_CODIGO_GH}`);
   }
   lines.push(...calidadCi().jobGithub(ACCION_CHECKOUT));
   lines.push('');
@@ -3805,6 +3853,17 @@ function escribirScriptCalidad() {
   console.log(`${q.SCRIPT_CI} ${existia ? 'actualizado' : 'creado'}: lo usa el job «calidad» del CI (CRAP y duplicación del código tocado). Commitealo junto al CI.`);
 }
 // harness.js calidad [--base REF] [--todo] [--cobertura] [--ci]: en local informa y sale con 0, salvo --ci.
+// Base de datos de tests (si hay migraciones y es un repo Node): deja el modulo de la plantilla si no existe.
+function escribirPlantillaDb() {
+  const A = ciAhorro();
+  const db = A.baseDeDatos(ROOT);
+  if (!db || !fs.existsSync(path.join(ROOT, 'package.json'))) return;
+  const destino = path.join(ROOT, ...A.PLANTILLA_DB.split('/'));
+  if (fs.existsSync(destino)) return;
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.writeFileSync(destino, A.plantillaDbJs(db.migraciones));
+  console.log(`${A.PLANTILLA_DB} creado: la base de tests se migra UNA vez por version de ${db.migraciones} y se reutiliza (el CI cachea ${A.CACHE_DB}). Usalo desde el setup global de los tests y añade ${A.CACHE_DB.split('/')[0]}/ al .gitignore.`);
+}
 function cmdCalidad() {
   const args = process.argv.slice(3);
   const code = require(path.join(__dirname, 'lib', 'calidad-herramientas.js')).ejecutar(args, ROOT);
@@ -3828,6 +3887,7 @@ function cmdCi() {
   }
   const destino = path.join(ROOT, rel);
   escribirScriptCalidad();
+  escribirPlantillaDb();
   if (fs.existsSync(destino)) {
     const pasos = [...pasosRuntimeManuales(plan, f.forge), ...(plan.install ? [plan.install] : []), ...plan.gates.map((g) => g.run), ...calidadCi().pasosManuales(f.forge)];
     console.log(`Ya existe ${rel.split(path.sep).join('/')}: el harness NO lo sobrescribe (podria tener cosas tuyas que este generador no sabe). Si quieres que corra los mismos gates, mergea a mano estos pasos (en este orden):\n  ${pasos.join('\n  ')}`);
@@ -3841,6 +3901,8 @@ function cmdCi() {
   // El pipeline por si solo INFORMA; lo que lo convierte en requisito es el ajuste del proyecto. Se
   // sugiere AQUI y no antes: exigirlo sin pipeline (proyecto recien creado, o repo documental que no
   // lo tendra nunca) bloquearia toda fusion. Ahora que el fichero existe, ya tiene sentido.
+  if (f.forge === 'gitlab' && plan.runtime.cacheTareas) console.log('   ' + ciAhorro().AVISO_CACHE_PROTEGIDA);
+  if (f.forge === 'gitlab') console.log('   ' + ciAhorro().AVISO_MERGED_RESULTS);
   if (f.forge === 'gitlab') console.log('   Siguiente paso, cuando este commiteado y corriendo: `node .claude/hooks/harness.js exigir-pipeline` (un Maintainer/Owner) para que una peticion con el pipeline en ROJO no se pueda fusionar. Sin eso, el pipeline solo informa.');
   else if (f.forge === 'github') console.log('   Siguiente paso, cuando este commiteado y corriendo: en la proteccion de rama, marca este workflow como "required status check" (un admin) para que un PR en ROJO no se pueda mergear. Sin eso, el pipeline solo informa.');
   if (f.forge === 'github' && plan.mode === 'monorepo') cmdCiMonorepoGithub(false);
