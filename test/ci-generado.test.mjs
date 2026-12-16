@@ -248,3 +248,20 @@ test('base de datos: con migraciones, el CI cachea la plantilla y se deja el mó
   assert.ok(!fs.existsSync(path.join(sin, '.faro', 'db-plantilla.mjs')));
   assert.ok(!/faro-cache/.test(fs.readFileSync(path.join(sin, '.github', 'workflows', 'ci.yml'), 'utf8')));
 });
+
+test('ci-ahorro: validate avisa de los ficheros de test que migran desde cero y calla con los que usan la plantilla', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const migra = "import { migrate } from '../src/db.js';\nbeforeEach(async () => { await migrate(db); });\n";
+  const usaPlantilla = "import { nuevoPgliteMigrado } from './helpers.js';\nbeforeEach(async () => { db = await nuevoPgliteMigrado(); });\n";
+  const dir = repo('tests-db', 'git@gitlab.com:g/r.git', (d) => {
+    fs.mkdirSync(path.join(d, 'test'));
+    fs.writeFileSync(path.join(d, 'test', 'a.test.ts'), migra);
+    fs.writeFileSync(path.join(d, 'test', 'b.test.ts'), migra);
+    fs.writeFileSync(path.join(d, 'test', 'c.test.ts'), usaPlantilla);
+  });
+  const av = A.avisos(dir).join('\n');
+  assert.match(av, /2 fichero\(s\) de test montan la base aplicando todas las migraciones \(p\. ej\. test\/a\.test\.ts, test\/b\.test\.ts\)/);
+  assert.ok(!av.includes('c.test.ts'), 'el que usa la plantilla no cuenta');
+  const uno = repo('tests-db-uno', 'git@gitlab.com:g/r.git', (d) => { fs.mkdirSync(path.join(d, 'test')); fs.writeFileSync(path.join(d, 'test', 'migraciones.test.ts'), migra); });
+  assert.ok(!/montan la base/.test(A.avisos(uno).join('\n')), 'un solo fichero (el test de las propias migraciones) no es patrón');
+});

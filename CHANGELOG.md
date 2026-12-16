@@ -8,6 +8,8 @@
   en el CI y deja `.faro/db-plantilla.mjs`, que migra una sola vez por huella de las migraciones y
   reutiliza la plantilla (copia en SQLite, `CREATE DATABASE … TEMPLATE` en Postgres). Si cambia una
   migración, la plantilla se regenera sola.
+- `validate` avisa `[ci]` cuando 2 o más ficheros de test montan la base aplicando todas las migraciones
+  en vez de copiar una plantilla (`migrate(`, `prisma migrate`, `drizzle-kit`, `alembic upgrade`…).
 - **El CI generado (`harness.js ci`) gasta muchos menos minutos, en GitLab y en GitHub:**
   - un commit nuevo en el MR cancela el pipeline superado (GitLab: `workflow:rules:auto_cancel` + `interruptible`; GitHub ya lo hacía). En la rama principal nunca se cancela;
   - en un MR en borrador (`$CI_MERGE_REQUEST_DRAFT`, GitLab ≥ 17.10) los jobs quedan manuales. No se saltan: un pipeline verde de borrador dejaría fusionar sin gates al quitar el borrador;

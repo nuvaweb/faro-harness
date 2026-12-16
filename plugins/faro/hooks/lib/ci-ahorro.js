@@ -93,7 +93,28 @@ function avisos(root) {
     const txt = leer(path.join(dir, f));
     if (txt) out.push(...revisarGithub(`.github/workflows/${f}`, txt));
   }
+  out.push(...revisarTestsDb(root));
   return out;
+}
+
+// Ficheros de test que montan la base aplicando TODAS las migraciones desde cero, en vez de copiar una
+// plantilla migrada una vez. Caso real: ~900 tests de db, 20 de 23 ficheros migraban cada uno (decenas de
+// segundos por fichero) teniendo ya el helper de plantilla. El tiempo se iba en montar bases, no en probar.
+const TEST_FICHERO = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]+\.py$|_test\.(py|go)$/i;
+const MIGRA = /\b(migrate|migrar|aplicarMigraciones|runMigrations|migrateLatest|migrateToLatest|migrateUp)\s*\(|\bmigrator\.|prisma migrate (deploy|reset|dev)|drizzle-kit (push|migrate)|alembic upgrade/;
+const PLANTILLA = /plantilla|template|Migrad[oa]\s*\(|copyFileSync\([^)]*\.(sqlite|db)\b|\bclone\w*\(/i;
+function revisarTestsDb(root) {
+  const { spawnSync } = require('child_process');
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z'], { encoding: 'utf8', timeout: 20000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+  if (!r || r.status !== 0) return [];
+  const desdeCero = [];
+  for (const rel of r.stdout.split('\0').filter((x) => TEST_FICHERO.test(x)).slice(0, 3000)) {
+    let txt;
+    try { txt = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; }
+    if (MIGRA.test(txt) && !PLANTILLA.test(txt)) desdeCero.push(rel);
+  }
+  if (desdeCero.length < 2) return [];
+  return [`${desdeCero.length} fichero(s) de test montan la base aplicando todas las migraciones (p. ej. ${desdeCero.slice(0, 3).join(', ')}): migra UNA vez en el setup global y que cada test copie la plantilla (${PLANTILLA_DB}, que crea harness.js ci, o el helper del repo si ya existe). El tiempo se va en montar bases, no en probar.`];
 }
 
 // --- Base de datos de tests: migrar UNA vez por version de las migraciones ----------------------------
