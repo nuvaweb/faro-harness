@@ -65,7 +65,8 @@ Tu **comportamiento** manda, se ejecute donde se ejecute. Es tu obligación:
 
 - **En las DOS forjas, por INTENCIÓN** (es lo que debes usar por defecto):
   - Ver peticiones abiertas: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" pr [rama-destino]`
-  - Abrir una: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" pr crear --base <destino> --titulo "…" [--cuerpo "…"] [--revisor <login>]`
+  - Abrir una: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" pr crear --base <destino> --titulo "…" [--cuerpo "…"] [--revisor <login>]`. Sale en **borrador**: el CI no corre, así que los push intermedios no gastan. Commits en local y **nunca un push por paso**.
+  - Lanzar el CI: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" pr listo` cuando el trabajo está terminado. Exige el árbol limpio y la validación local (`validate --gates`), sube lo pendiente, la marca lista (**un** pipeline) y activa el auto-merge. Si la validación falla, la petición sigue en borrador.
   - Tu rol real: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" role` · quién aprueba: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" approvers`
   - Proteger rama: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" proteger [rama]` · exigir pipeline: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" exigir-pipeline`
   - Generar el pipeline: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" ci` · equipo: `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" equipo`

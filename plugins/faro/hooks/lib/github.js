@@ -236,17 +236,34 @@ module.exports = function (ctx) {
 
   // crearPr({titulo, cuerpo, head, base, revisores}) -> {ok, url, numero} — por INTENCION (misma firma
   // que forge-gitlab.js). Asigna revisores si se indican (GitHub no deja auto-asignarse: se filtra el autor).
-  async function crearPr({ titulo, cuerpo, head, base, revisores = [] }) {
+  async function crearPr({ titulo, cuerpo, head, base, revisores = [], borrador = false }) {
     const R = ghRepo(); if (!R) return { ok: false, msg: 'sin remoto de GitHub' };
     // Que la peticion tenga tarea lo decide 'pr crear' (harness.js, #71) para las dos forjas: aqui ya
     // no se repite el aviso.
-    const r = await ghApi(`repos/${R.org}/${R.repo}/pulls`, { method: 'POST', body: { title: titulo, body: cuerpo || '', head, base } });
+    const r = await ghApi(`repos/${R.org}/${R.repo}/pulls`, { method: 'POST', body: { title: titulo, body: cuerpo || '', head, base, ...(borrador ? { draft: true } : {}) } });
     if (r.sinToken) return { ok: false, sinToken: true };
     if (!r.ok || !r.body || !r.body.number) return { ok: false, status: r.status, msg: r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200)) };
     const yo = (await ensureUser()) || {};
     const revs = revisores.filter((l) => l && l.toLowerCase() !== String(yo.login || '').toLowerCase());
     if (revs.length) await ghApi(`repos/${R.org}/${R.repo}/pulls/${r.body.number}/requested_reviewers`, { method: 'POST', body: { reviewers: revs } });
-    return { ok: true, numero: r.body.number, url: r.body.html_url, nodeId: r.body.node_id };
+    return { ok: true, numero: r.body.number, url: r.body.html_url, nodeId: r.body.node_id, borrador: !!r.body.draft };
+  }
+
+  // marcarListo(rama) -> {ok, numero, nodeId, url, titulo, yaListo, msg}: saca del borrador la peticion
+  // abierta de la rama. Desde ese momento el CI corre (ready_for_review). Solo existe en GraphQL.
+  async function marcarListo(rama) {
+    const R = ghRepo(); if (!R) return { ok: false, msg: 'sin remoto de GitHub' };
+    const l = await ghApi(`repos/${R.org}/${R.repo}/pulls?state=open&head=${R.org}:${encodeURIComponent(rama)}&per_page=1`);
+    if (l.sinToken) return { ok: false, sinToken: true };
+    const p = l.ok && Array.isArray(l.body) ? l.body[0] : null;
+    if (!p) return { ok: false, msg: `la rama '${rama}' no tiene peticion abierta (abrela con 'pr crear')` };
+    const base = { numero: p.number, nodeId: p.node_id, url: p.html_url, titulo: p.title };
+    if (!p.draft) return { ok: true, yaListo: true, ...base };
+    const query = 'mutation($id: ID!) { markPullRequestReadyForReview(input: {pullRequestId: $id}) { pullRequest { number } } }';
+    const r = await ghApi('graphql', { method: 'POST', body: { query, variables: { id: p.node_id } } });
+    const err = r.body && Array.isArray(r.body.errors) && r.body.errors[0];
+    if (!r.ok || err) return { ok: false, msg: (err && err.message) || `HTTP ${r.status}` };
+    return { ok: true, yaListo: false, ...base };
   }
 
   // etiquetasIssue(num) -> ['bug', ...] (nunca lanza). etiquetarPr(numero, {etiquetas}|{tipo}) ->
@@ -480,5 +497,5 @@ module.exports = function (ctx) {
   // ghApi/ghRepo salen tambien hacia fuera: otros modulos (el planificador, los comandos de
   // tareas) LEEN la forja con el mismo token del harness.
   const contrato = require('./github-contrato.js')({ ghApi, ghRepo, ghToken, ghHost, ensureUser });
-  return { CRED, crearPr, activarAutoMerge, etiquetasIssue, etiquetarPr, completarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
+  return { CRED, crearPr, marcarListo, activarAutoMerge, etiquetasIssue, etiquetarPr, completarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
 };

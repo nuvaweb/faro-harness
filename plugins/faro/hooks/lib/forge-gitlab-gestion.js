@@ -228,5 +228,22 @@ module.exports = function (g) {
     invalidarResumen();
   }
 
-  return { cmdHito, cmdTiempo, cmdEnlazar, syncHitos, opcionesTarea, trasCrearTarea, tiempoPorHito, tituloFase, hitos, buscarHito, crearHito };
+  // ---- BORRADOR -> LISTA (pr listo) ----
+  // marcarListo(rama) -> {ok, numero, url, titulo, yaListo, msg}: saca del borrador la MR abierta de la
+  // rama quitando el prefijo 'Draft:' del titulo (la forma que GitLab documenta). Desde ahi corre el CI.
+  const PREFIJO_BORRADOR = /^\s*(\[draft\]|\(draft\)|draft:|draft\s*-|wip:|\[wip\])\s*/i;
+  async function marcarListo(rama) {
+    const l = await api(`projects/${pid()}/merge_requests?state=opened&source_branch=${encodeURIComponent(rama)}&per_page=1`);
+    if (l.sinToken) return { ok: false, sinToken: true };
+    const mr = l.ok && Array.isArray(l.body) ? l.body[0] : null;
+    if (!mr) return { ok: false, msg: `la rama '${rama}' no tiene peticion abierta (abrela con 'pr crear')` };
+    const titulo = String(mr.title || '').replace(PREFIJO_BORRADOR, '');
+    const base = { numero: mr.iid, url: mr.web_url, titulo };
+    if (!(mr.draft || mr.work_in_progress) && titulo === mr.title) return { ok: true, yaListo: true, ...base };
+    const r = await api(`projects/${pid()}/merge_requests/${mr.iid}`, { method: 'PUT', body: { title: titulo } });
+    if (!r.ok) return { ok: false, msg: (r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200))) || `HTTP ${r.status}` };
+    return { ok: true, yaListo: false, ...base };
+  }
+
+  return { marcarListo, cmdHito, cmdTiempo, cmdEnlazar, syncHitos, opcionesTarea, trasCrearTarea, tiempoPorHito, tituloFase, hitos, buscarHito, crearHito };
 };

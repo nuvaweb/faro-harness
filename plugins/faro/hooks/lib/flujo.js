@@ -10,14 +10,15 @@
 //
 // CONFIGURABLE (de mas a menos prioridad):
 //   1. entorno: FARO_RAMA_PRINCIPAL · FARO_AUTO_MERGE (0/1) · FARO_METODO_MERGE (squash|merge|rebase)
-//   2. faro/config.json (o .faro.json) > "flujo": { "rama_principal", "auto_merge", "metodo_merge" }
+//   2. faro/config.json (o .faro.json) > "flujo": { "rama_principal", "auto_merge", "metodo_merge", "borrador" }
 //   3. DEFECTO.
 // Modulo puro salvo leerConfig(): sin git ni red, testeable de forma atomica.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
-const DEFECTO = Object.freeze({ rama_principal: 'main', auto_merge: true, metodo_merge: 'squash' });
+// borrador (#CI): 'pr crear' abre la peticion en BORRADOR; los push no lanzan el CI hasta 'pr listo'.
+const DEFECTO = Object.freeze({ rama_principal: 'main', auto_merge: true, metodo_merge: 'squash', borrador: true });
 const METODOS = Object.freeze(['squash', 'merge', 'rebase']);
 
 // Tipos Conventional: ramas, commits, titulos de PR y versiones comparten UNA nomenclatura.
@@ -73,6 +74,7 @@ function config({ root = null, env = process.env, cfgRepo } = {}) {
     rama_principal: ramaValida(rama) ? rama : DEFECTO.rama_principal,
     auto_merge: bool(env.FARO_AUTO_MERGE, bool(repo.auto_merge, DEFECTO.auto_merge)),
     metodo_merge: METODOS.includes(metodo) ? metodo : DEFECTO.metodo_merge,
+    borrador: bool(env.FARO_PR_BORRADOR, bool(repo.borrador, DEFECTO.borrador)),
   });
 }
 

@@ -203,6 +203,7 @@
         "tests": [
           "test/desfase-integracion.test.mjs",
           "test/pr-cierra-su-issue.test.mjs",
+          "test/pr-borrador.test.mjs",
           "test/pr-crear-publica-rama.test.mjs",
           "test/rama-acompana.test.mjs",
           "test/rama-actual-barata.test.mjs",

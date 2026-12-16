@@ -10,14 +10,14 @@ const require = createRequire(import.meta.url);
 const f = require('../plugins/faro/hooks/lib/flujo.js');
 
 test('config: por defecto main, auto-merge y squash', () => {
-  assert.deepStrictEqual({ ...f.config({ env: {}, cfgRepo: {} }) }, { rama_principal: 'main', auto_merge: true, metodo_merge: 'squash' });
+  assert.deepStrictEqual({ ...f.config({ env: {}, cfgRepo: {} }) }, { rama_principal: 'main', auto_merge: true, metodo_merge: 'squash', borrador: true });
 });
 
 test('config: el repo manda sobre el defecto y el entorno sobre el repo', () => {
   const repo = { rama_principal: 'master', auto_merge: false, metodo_merge: 'merge' };
-  assert.deepStrictEqual({ ...f.config({ env: {}, cfgRepo: repo }) }, { rama_principal: 'master', auto_merge: false, metodo_merge: 'merge' });
+  assert.deepStrictEqual({ ...f.config({ env: {}, cfgRepo: repo }) }, { rama_principal: 'master', auto_merge: false, metodo_merge: 'merge', borrador: true });
   const env = { FARO_RAMA_PRINCIPAL: 'trunk', FARO_AUTO_MERGE: '1', FARO_METODO_MERGE: 'rebase' };
-  assert.deepStrictEqual({ ...f.config({ env, cfgRepo: repo }) }, { rama_principal: 'trunk', auto_merge: true, metodo_merge: 'rebase' });
+  assert.deepStrictEqual({ ...f.config({ env, cfgRepo: repo }) }, { rama_principal: 'trunk', auto_merge: true, metodo_merge: 'rebase', borrador: true });
 });
 
 test('una rama principal que git leeria como opcion o no es un nombre valido cae al defecto', () => {

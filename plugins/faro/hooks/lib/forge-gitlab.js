@@ -94,16 +94,16 @@ module.exports = function (ctx) {
     for (const m of r.body) console.log(`  !${m.iid} ${m.draft ? '[DRAFT] ' : ''}${m.source_branch} -> ${m.target_branch}  ·  ${m.title}\n     por @${m.author && m.author.username}  ·  ${m.web_url}`);
   }
   // crearPr({titulo, cuerpo, head, base, revisores:[login]}) -> {ok, url, iid} — por INTENCION.
-  async function crearPr({ titulo, cuerpo, head, base, revisores = [] }) {
+  async function crearPr({ titulo, cuerpo, head, base, revisores = [], borrador = false }) {
     let reviewer_ids;
     if (revisores.length) {
       const cs = await collaborators();
       reviewer_ids = revisores.map((l) => (cs.find((c) => c.login.toLowerCase() === l.toLowerCase()) || {}).id).filter(Boolean);
     }
-    const r = await api(`projects/${pid()}/merge_requests`, { method: 'POST', body: { title: titulo, description: cuerpo || '', source_branch: head, target_branch: base, remove_source_branch: true, ...(reviewer_ids && reviewer_ids.length ? { reviewer_ids } : {}) } });
+    const r = await api(`projects/${pid()}/merge_requests`, { method: 'POST', body: { title: borrador ? `Draft: ${titulo}` : titulo, description: cuerpo || '', source_branch: head, target_branch: base, remove_source_branch: true, ...(reviewer_ids && reviewer_ids.length ? { reviewer_ids } : {}) } });
     if (r.sinToken) return { ok: false, sinToken: true };
     if (!r.ok) return { ok: false, status: r.status, msg: r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200)) };
-    return { ok: true, iid: r.body.iid, url: r.body.web_url };
+    return { ok: true, iid: r.body.iid, url: r.body.web_url, borrador: !!(r.body.draft || r.body.work_in_progress) };
   }
   // activarAutoMerge({numero, metodo}) -> {ok, msg} (FARO 3.0): la MR se fusiona sola cuando el
   // pipeline pasa (merge_when_pipeline_succeeds). 'squash' se respeta; merge/rebase los fija el proyecto.
