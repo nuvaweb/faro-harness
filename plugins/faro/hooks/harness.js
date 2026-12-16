@@ -3634,6 +3634,9 @@ function gitlabCachesDe(rt, conTareas) {
   // del proyecto (AVISO_CACHE_PROTEGIDA), no del generador.
   if (rt.gitlabCache) out.push({ files: [].concat(rt.gitlabCache.key), paths: rt.gitlabCache.paths });
   if (conTareas && rt.cacheTareas) out.push({ key: `${rt.cacheTareas.id}-$CI_COMMIT_REF_SLUG`, fallback: [`${rt.cacheTareas.id}-$CI_DEFAULT_BRANCH`], paths: [rt.cacheTareas.dir] });
+  // Plantilla de la base de tests: la huella de las migraciones va en el nombre del fichero, asi que una
+  // cache vieja nunca se usa por error; la de main sirve a los MR mientras no cambien las migraciones.
+  if (conTareas && ciAhorro().baseDeDatos(ROOT)) out.push({ key: 'db-$CI_COMMIT_REF_SLUG', fallback: ['db-$CI_DEFAULT_BRANCH'], paths: [ciAhorro().CACHE_DB] });
   return out;
 }
 const gitlabVarsYaml = (vars) => Object.entries(vars || {}).map(([k, v]) => `    ${k}: ${JSON.stringify(String(v))}`);
@@ -3772,6 +3775,9 @@ function githubCiYaml(plan, gates, iac) {
   // Caché de Turborepo/Nx (#18): clave por commit y restauración de la más reciente; una tarea con las mismas
   // entradas ya validada no se repite.
   const t = plan.runtime.cacheTareas;
+  const db = ciAhorro().baseDeDatos(ROOT);
+  if (db) lines.push(`      - uses: ${ACCION_CACHE}`, '        with:', `          path: ${ciAhorro().CACHE_DB}`,
+    `          key: db-${'$'}{{ runner.os }}-${'$'}{{ hashFiles('${db.migraciones}/**') }}`);
   if (t) lines.push(`      - uses: ${ACCION_CACHE}`, '        with:', `          path: ${t.dir}`,
     `          key: ${t.id}-${'$'}{{ runner.os }}-${'$'}{{ github.sha }}`, `          restore-keys: ${t.id}-${'$'}{{ runner.os }}-`);
   // Gestor que no trae el runner (pnpm, #143): va ANTES de setup-node, que lo necesita para cachear.
@@ -3826,6 +3832,17 @@ function escribirScriptCalidad() {
   console.log(`${q.SCRIPT_CI} ${existia ? 'actualizado' : 'creado'}: lo usa el job «calidad» del CI (CRAP y duplicación del código tocado). Commitealo junto al CI.`);
 }
 // harness.js calidad [--base REF] [--todo] [--cobertura] [--ci]: en local informa y sale con 0, salvo --ci.
+// Base de datos de tests (si hay migraciones y es un repo Node): deja el modulo de la plantilla si no existe.
+function escribirPlantillaDb() {
+  const A = ciAhorro();
+  const db = A.baseDeDatos(ROOT);
+  if (!db || !fs.existsSync(path.join(ROOT, 'package.json'))) return;
+  const destino = path.join(ROOT, ...A.PLANTILLA_DB.split('/'));
+  if (fs.existsSync(destino)) return;
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.writeFileSync(destino, A.plantillaDbJs(db.migraciones));
+  console.log(`${A.PLANTILLA_DB} creado: la base de tests se migra UNA vez por version de ${db.migraciones} y se reutiliza (el CI cachea ${A.CACHE_DB}). Usalo desde el setup global de los tests y añade ${A.CACHE_DB.split('/')[0]}/ al .gitignore.`);
+}
 function cmdCalidad() {
   const args = process.argv.slice(3);
   const code = require(path.join(__dirname, 'lib', 'calidad-herramientas.js')).ejecutar(args, ROOT);
@@ -3849,6 +3866,7 @@ function cmdCi() {
   }
   const destino = path.join(ROOT, rel);
   escribirScriptCalidad();
+  escribirPlantillaDb();
   if (fs.existsSync(destino)) {
     const pasos = [...pasosRuntimeManuales(plan, f.forge), ...(plan.install ? [plan.install] : []), ...plan.gates.map((g) => g.run), ...calidadCi().pasosManuales(f.forge)];
     console.log(`Ya existe ${rel.split(path.sep).join('/')}: el harness NO lo sobrescribe (podria tener cosas tuyas que este generador no sabe). Si quieres que corra los mismos gates, mergea a mano estos pasos (en este orden):\n  ${pasos.join('\n  ')}`);

@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import url, { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const HOOKS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'faro', 'hooks');
@@ -213,4 +213,38 @@ test('ci-ahorro: validate avisa de un CI que no cancela superados ni respeta bor
   assert.deepStrictEqual(A.avisos(gh), [], 'el workflow generado de GitHub ya cumple');
   assert.strictEqual(A.revisarGithub('ci.yml', 'on:\n  pull_request:\njobs: {}\n').length, 2);
   assert.deepStrictEqual(A.revisarGithub('l.yml', 'on:\n  pull_request_target:\n'), [], 'solo cuenta pull_request');
+});
+
+test('base de datos: con migraciones, el CI cachea la plantilla y se deja el módulo que la migra una sola vez', async () => {
+  const conDb = (d) => { pkg({ test: 'vitest run' })(d); fs.mkdirSync(path.join(d, 'db', 'migrations'), { recursive: true }); fs.writeFileSync(path.join(d, 'db', 'migrations', '001.sql'), 'create table t (id int);\n'); };
+  const gl = repo('db-gl', 'git@gitlab.com:grupo/app.git', conDb);
+  const r = run([HARNESS, 'ci'], gl);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8'), /key: db-\$CI_COMMIT_REF_SLUG\n +fallback_keys:\n +- db-\$CI_DEFAULT_BRANCH\n +paths:\n +- \.faro-cache\/db/);
+  const gh = repo('db-gh', 'git@github.com:o/r.git', conDb);
+  run([HARNESS, 'ci'], gh);
+  assert.ok(fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8').includes("key: db-${{ runner.os }}-${{ hashFiles('db/migrations/**') }}"));
+  // El módulo: migra una vez por huella, reutiliza, y una migración nueva da plantilla nueva (y borra la vieja).
+  const mod = path.join(gh, '.faro', 'db-plantilla.mjs');
+  assert.ok(fs.existsSync(mod), r.stdout);
+  const prev = process.cwd();
+  process.chdir(gh);
+  try {
+    const { plantilla } = await import(url.pathToFileURL(mod).href + '?v=1');
+    let creadas = 0;
+    const crear = (ruta) => { creadas++; fs.writeFileSync(ruta, 'db'); };
+    const a = await plantilla('.sqlite', crear);
+    assert.strictEqual(await plantilla('.sqlite', crear), a);
+    assert.strictEqual(creadas, 1, 'la segunda vez se reutiliza');
+    fs.writeFileSync(path.join(gh, 'db', 'migrations', '002.sql'), 'alter table t add x int;\n');
+    const b = await plantilla('.sqlite', crear);
+    assert.notStrictEqual(b, a);
+    assert.strictEqual(creadas, 2);
+    assert.ok(!fs.existsSync(a), 'la plantilla vieja se borra');
+  } finally { process.chdir(prev); }
+  // Sin migraciones: ni caché ni módulo.
+  const sin = repo('db-sin', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], sin);
+  assert.ok(!fs.existsSync(path.join(sin, '.faro', 'db-plantilla.mjs')));
+  assert.ok(!/faro-cache/.test(fs.readFileSync(path.join(sin, '.github', 'workflows', 'ci.yml'), 'utf8')));
 });

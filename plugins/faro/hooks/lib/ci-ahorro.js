@@ -96,4 +96,70 @@ function avisos(root) {
   return out;
 }
 
-module.exports = { SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
+// --- Base de datos de tests: migrar UNA vez por version de las migraciones ----------------------------
+// Recrear el esquema en cada test (o en cada job) es lo que mas tarda. La plantilla se crea una vez por
+// huella de las migraciones, se guarda en CACHE_DB (cacheada en el CI) y cada test parte de una copia
+// barata. Cambia una migracion → cambia la huella → se regenera sola; nada que invalidar a mano.
+const CACHE_DB = '.faro-cache/db';
+const PLANTILLA_DB = '.faro/db-plantilla.mjs';
+const DIRS_MIGRACIONES = ['prisma/migrations', 'supabase/migrations', 'db/migrations', 'src/db/migrations', 'database/migrations', 'drizzle', 'migrations', 'alembic/versions'];
+
+// baseDeDatos(root) -> { migraciones } si el repo tiene un directorio de migraciones con ficheros.
+function baseDeDatos(root) {
+  const fs = require('fs');
+  const path = require('path');
+  for (const d of DIRS_MIGRACIONES) {
+    try { if (fs.readdirSync(path.join(root, d)).length) return { migraciones: d }; } catch { /* no existe */ }
+  }
+  return null;
+}
+
+// Modulo que se deja en el repo (si no existe): sin dependencias, vale para SQLite y Postgres.
+const plantillaDbJs = (migraciones) => `// ${PLANTILLA_DB} — generado por FARO (harness.js ci); es tuyo, ajustalo. No se regenera si existe.
+// Base de datos de tests: se migra UNA vez por version de las migraciones y se reutiliza (local y CI,
+// donde ${CACHE_DB} va en cache). Cambia una migracion → cambia la huella → plantilla nueva sola.
+//
+// Uso en el setup global de los tests (una vez por ejecucion, nunca por test):
+//   SQLite:   const base = await plantilla('.sqlite', (ruta) => migrar(ruta));   // migra + seed en ruta
+//             // por test: fs.copyFileSync(base, rutaDelTest)  (copia del fichero: milisegundos)
+//   Postgres: const dump = await plantilla('.sql', async (ruta) => { await migrar(urlTemporal); pgDump(urlTemporal, ruta); });
+//             // una vez por job: createdb plantilla && psql plantilla -f dump
+//             // por test: CREATE DATABASE test_n TEMPLATE plantilla   (o transaccion con rollback)
+// Añade ${CACHE_DB.split('/')[0]}/ al .gitignore.
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const MIGRACIONES = '${migraciones}';
+export const DIR = '${CACHE_DB}';
+
+// Huella del contenido de las migraciones (nombres y bytes, en orden estable).
+export function huella(dir = MIGRACIONES) {
+  const h = createHash('sha256');
+  const rec = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) rec(p);
+      else { h.update(path.relative(dir, p).split(path.sep).join('/')); h.update(fs.readFileSync(p)); }
+    }
+  };
+  rec(dir);
+  return h.digest('hex').slice(0, 16);
+}
+
+// plantilla(ext, crear) -> ruta de la plantilla vigente; crear(ruta) solo corre si no existe.
+export async function plantilla(ext, crear) {
+  fs.mkdirSync(DIR, { recursive: true });
+  const id = huella();
+  const ruta = path.join(DIR, id + ext);
+  if (!fs.existsSync(ruta)) {
+    const tmp = ruta + '.tmp';
+    await crear(tmp);
+    fs.renameSync(tmp, ruta); // atomico: un test nunca ve una plantilla a medias
+    for (const f of fs.readdirSync(DIR)) if (!f.startsWith(id)) fs.rmSync(path.join(DIR, f), { recursive: true, force: true });
+  }
+  return ruta;
+}
+`;
+
+module.exports = { SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
