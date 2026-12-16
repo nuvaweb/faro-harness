@@ -287,7 +287,7 @@ function listarProcesos() {
           cwd: lee(() => fs.readlinkSync(`/proc/${d}/cwd`)), linea: lee(() => fs.readFileSync(`/proc/${d}/cmdline`, 'utf8').replace(/\0/g, ' ').trim()) };
       });
     }
-    const out = execFileSync('ps', ['-axo', 'pid=,comm=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000 });
+    const out = execFileSync('ps', ['-axo', 'pid=,comm=,args='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10000, windowsHide: true });
     return out.split('\n').map((l) => l.trim().match(/^(\d+)\s+(\S+)\s*(.*)$/)).filter(Boolean).map((m) => ({ pid: Number(m[1]), nombre: path.basename(m[2]), linea: m[3] }));
   } catch { return []; }
 }
