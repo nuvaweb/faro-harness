@@ -107,11 +107,14 @@ function scriptGenerar(root) {
 
 // Regenera y empaqueta lo que cambio: ficheros versionados que se reescriben y los nuevos (aunque esten
 // en .gitignore). La lista se toma antes y despues, asi que lo que deja la instalacion no entra.
+// El artefacto lo descarga cualquiera con lectura del repo: se lista fichero a fichero (nunca un directorio
+// entero) y quedan fuera los ocultos (.env*, .npmrc, .cache/...) y los de credenciales y claves.
+const SENSIBLES = '(^|/)\\.|\\.(pem|key|p12|pfx|jks|keystore)$|(^|/)(id_rsa|id_ed25519|id_ecdsa|credentials|secrets?)([._-][^/]*)?$';
 const empaquetar = (tmp, cmd) => [
-  `git ls-files -o --directory | sort > "${tmp}/antes"`,
+  `git ls-files -o | sort > "${tmp}/antes"`,
   cmd,
   // la lista se escribe FUERA del repo: si no, el propio generados.txt saldria como fichero nuevo
-  `{ git diff --name-only; git ls-files -o --directory | sort | comm -13 "${tmp}/antes" -; } > "${tmp}/lista"`,
+  `{ git diff --name-only; git ls-files -o | sort | comm -13 "${tmp}/antes" -; } | { grep -Ev "${SENSIBLES}" || true; } > "${tmp}/lista"`,
   `tar -czf generados.tgz -T "${tmp}/lista" && cp "${tmp}/lista" generados.txt`,
 ];
 const ACCION_ARTEFACTO = 'actions/upload-artifact@v7'; // github.com/actions/upload-artifact/releases, verificado 2026-12-16

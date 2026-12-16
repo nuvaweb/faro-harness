@@ -89,11 +89,14 @@ test('el empaquetado regenera y recoge lo cambiado, aunque este en .gitignore, s
   const pasos = G.jobGitlab(dir, { runtime: {} }, 'main').filter((l) => l.startsWith("    - '")).map((l) => l.slice(7, -1).replace(/''/g, "'"));
   // ruta relativa: el tar de Windows lee «C:» como un host remoto (en el CI es /tmp, en Linux)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-gen-tmp-'));
-  const guion = pasos.map((p) => p.replaceAll('/tmp', path.relative(dir, tmp).replace(/\\/g, '/')).replace('npm run gen', 'mkdir -p salida && echo nuevo > salida/a.md && echo nuevo > inventario.md')).join('\n');
+  const guion = pasos.map((p) => p.replaceAll('/tmp', path.relative(dir, tmp).replace(/\\/g, '/')).replace('npm run gen', 'mkdir -p salida/.cache && echo nuevo > salida/a.md && echo nuevo > inventario.md && echo S=1 > .env.local && echo S=1 > salida/.env && echo k > salida/.cache/t && echo k > salida/server.pem && echo k > salida/id_rsa && echo {} > credentials.json')).join('\n');
   const r = spawnSync('sh', ['-c', guion], { cwd: dir, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   const lista = fs.readFileSync(path.join(dir, 'generados.txt'), 'utf8').split('\n').filter(Boolean).sort();
-  assert.deepStrictEqual(lista, ['inventario.md', 'salida/']);
+  // fichero a fichero (nunca un directorio entero) y sin ocultos ni credenciales: el artefacto lo descarga cualquiera con lectura
+  assert.deepStrictEqual(lista, ['inventario.md', 'salida/a.md']);
+  const tar = spawnSync('tar', ['-tzf', 'generados.tgz'], { cwd: dir, encoding: 'utf8' }).stdout.split('\n').filter(Boolean).sort();
+  assert.deepStrictEqual(tar, ['inventario.md', 'salida/a.md']);
 });
 
 test('[conflictos]: el fichero que toca casi cada commit de main, sin contar lockfiles', () => {
