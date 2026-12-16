@@ -95,7 +95,7 @@ test('el empaquetado regenera y recoge lo cambiado, aunque este en .gitignore, s
   const lista = fs.readFileSync(path.join(dir, 'generados.txt'), 'utf8').split('\n').filter(Boolean).sort();
   // fichero a fichero (nunca un directorio entero) y sin ocultos ni credenciales: el artefacto lo descarga cualquiera con lectura
   assert.deepStrictEqual(lista, ['inventario.md', 'salida/a.md']);
-  const tar = spawnSync('tar', ['-tzf', 'generados.tgz'], { cwd: dir, encoding: 'utf8' }).stdout.split('\n').filter(Boolean).sort();
+  const tar = spawnSync('tar', ['-tzf', 'generados.tgz'], { cwd: dir, encoding: 'utf8' }).stdout.split(/\r?\n/).filter(Boolean).sort(); // el tar de Windows acaba en \r\n
   assert.deepStrictEqual(tar, ['inventario.md', 'salida/a.md']);
 });
 
