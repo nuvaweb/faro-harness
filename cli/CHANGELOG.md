@@ -3,6 +3,22 @@
 Una entrada por versión publicada, la más reciente arriba. Criterio SemVer: **major** rompe un flujo o el
 contrato de un comando · **minor** añade comportamiento · **patch** corrige sin cambiar el comportamiento.
 
+## 3.3.0 — 2026-12-16
+
+### Cambiado
+
+- **El esqueleto nace con `faro/` en inglés y plana** (#42): `specs/`, `changes/`, `decisions/`, `governance/`, `docs/`,
+  `reports/`, `sources/`, `flows/`, `scratch/`… en lugar de `faro/gestion/`, `documentos/`, `fuentes/`, `flujos/` y `borrador/`.
+  `adoptar` reconoce los tres layouts y no mueve un repo ya adoptado.
+
+### Añadido
+
+- **Cómo se trabaja en el repo** (`lib/trabajo.mjs`): `crear` y `adoptar` preguntan solo lo que no pueden deducir —rama
+  principal, herramienta y carpeta de worktrees, máximo de agentes en paralelo y comando para abrir un worktree en el IDE—,
+  siempre con valor por defecto (`--yes` los toma sin preguntar). Se guarda en `faro/config.json` (`flujo`, `worktrees`).
+- Los tests del CLI corren con commits sin firma (`test/apoyo/git-sin-firma.mjs`): no dependen de la configuración de git
+  de quien los lanza.
+
 ## 3.2.0 — 2026-12-08
 
 ### Cambiado

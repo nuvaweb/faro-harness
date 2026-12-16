@@ -1,6 +1,7 @@
-// lib/migrar-layout.js — MIGRACION DEL LAYOUT (#293): pasa un repo con FARO en la raiz (gestion/, documentos/,
-// ESTADO.md, .faro.json...) al layout vigente, todo bajo faro/. Lo que se mueve lo dice lib/paths.js (MIGRACION):
-// aqui no se repite la taxonomia.
+// lib/migrar-layout.js — MIGRACION DEL LAYOUT (#293, #42): pasa un repo al layout vigente ('en': plano y en ingles
+// bajo faro/) desde FARO en la raiz (gestion/, documentos/, ESTADO.md, .faro.json...) o desde faro/ con la
+// taxonomia antigua (faro/gestion/...). Lo que va a cada sitio lo dice lib/paths.js (EN): aqui no se repite.
+// gestion/, gestion/cambios/ y gestion/reporting/ se PARTEN: cada hijo va a su carpeta (specs/, reports/...).
 //
 // REGLAS.
 //  - Nunca a medias: si un destino ya existe, o hay cambios sin guardar, no se mueve NADA y se dice por que.
@@ -19,7 +20,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const paths = require('./paths.js');
 
-const { BASE, MIGRACION } = paths;
+const { BASE, MIGRACION } = paths;   // MIGRACION: lo que habia en la raiz (layout legado)
 const QUITAR = ['.metrics'];
 const P = path.posix;
 
@@ -37,13 +38,17 @@ const conEnlace = (root, rel) => {
 const posix = (p) => p.replace(/\\/g, '/');
 
 /** Ruta antigua (relativa a la raiz) -> ruta nueva segun los movimientos del plan. */
-function traductor(mover) {
+function traductor(mover, layout) {
+  const pre = layout === 'faro' ? `${BASE}/` : '';
   return (rel) => {
     const r = P.normalize(posix(rel)).replace(/^\.\//, '');
     for (const { de, a } of mover) {
       if (r === de) return a;
       if (r.startsWith(`${de}/`)) return `${a}${r.slice(de.length)}`;
     }
+    // #42: las carpetas partidas (gestion/, gestion/cambios/...) no tienen un movimiento propio
+    const l = pre ? (r.startsWith(pre) ? r.slice(pre.length) : null) : r;
+    if (l && PARTIR.has(l.replace(/\/$/, ''))) return paths.aEn(l.replace(/\/$/, '')) || r;
     return r;
   };
 }
@@ -74,16 +79,24 @@ function reescribirEnlaces(txt, viejo, nuevo, traducir) {
 /** Una ruta citada (`gestion/x`, `ESTADO.md`, `.faro.json`) -> la nueva; si no es de las que se mueven, null. */
 function rutaCitada(token, traducir, mover) {
   const t = token.replace(/^\.\//, '');
-  if (!mover.some(({ de }) => t === de || t.startsWith(`${de}/`))) return null;
   const n = traducir(t.replace(/\/$/, ''));
+  // una carpeta partida (#42) se traduce sin movimiento propio; una palabra suelta (`gestion`) no es una ruta
+  const partida = t.includes('/') && n !== t.replace(/\/$/, '');
+  if (!partida && !mover.some(({ de }) => t === de || t.startsWith(`${de}/`))) return null;
   return t.endsWith('/') ? `${n}/` : n;
 }
 
 function reescribirCitas(txt, traducir, mover) {
-  return txt.replace(/`([^`\n]+)`/g, (todo, dentro) => {
-    const n = rutaCitada(dentro, traducir, mover);
-    return n ? `\`${n}\`` : todo;
-  });
+  return txt
+    .replace(/`([^`\n]+)`/g, (todo, dentro) => {
+      const n = rutaCitada(dentro, traducir, mover);
+      return n ? `\`${n}\`` : todo;
+    })
+    // un título que es solo una ruta (`# faro/gestion/`, típico del README de cada carpeta)
+    .replace(/^(#{1,6} +)([^\s`]+\/)[ \t]*$/gm, (todo, h, ruta) => {
+      const n = rutaCitada(ruta, traducir, mover);
+      return n ? `${h}${n}` : todo;
+    });
 }
 
 function reescribirGitignore(txt, traducir, mover, quitar) {
@@ -98,6 +111,14 @@ function reescribirGitignore(txt, traducir, mover, quitar) {
 }
 
 const HERRAMIENTAS_RUTA = /^(Write|Edit|MultiEdit|Read|NotebookEdit)\((.+)\)$/;
+/** Carpetas del layout 'en' donde acaba el contenido de una carpeta partida (gestion/reporting -> reports, presentations). */
+function destinosPartida(l) {
+  const dirs = paths.EN.filter(([de]) => de === l || de.startsWith(`${l}/`))
+    .map(([de]) => (paths.aEn(de) || '').split('/')[1])
+    .filter((seg) => seg && !seg.includes('.'));
+  return [...new Set(dirs)].map((seg) => `${BASE}/${seg}`);
+}
+
 function reescribirSettings(txt, traducir, mover) {
   let j; try { j = JSON.parse(txt); } catch { return txt; }
   const perm = j && j.permissions;
@@ -105,13 +126,18 @@ function reescribirSettings(txt, traducir, mover) {
   let cambio = false;
   for (const k of ['allow', 'deny', 'ask']) {
     if (!Array.isArray(perm[k])) continue;
-    perm[k] = perm[k].map((r) => {
+    perm[k] = [...new Set(perm[k].flatMap((r) => {
       const m = typeof r === 'string' && r.match(HERRAMIENTAS_RUTA);
-      const n = m && rutaCitada(m[2], traducir, mover);
-      if (!n) return r;
+      if (!m) return [r];
+      // #42: una regla sobre una carpeta que se parte (Write(gestion/**)) se desdobla en una por destino:
+      // ni pierde alcance ni lo amplía a todo faro/
+      const g = m[2].match(/^(?:\.\/)?(?:faro\/)?(gestion(?:\/cambios|\/reporting)?)(\/\*.*)$/);
+      if (g) { cambio = true; return destinosPartida(g[1]).map((d) => `${m[1]}(${d}${g[2]})`); }
+      const n = rutaCitada(m[2], traducir, mover);
+      if (!n) return [r];
       cambio = true;
-      return `${m[1]}(${n})`;
-    });
+      return [`${m[1]}(${n})`];
+    }))];
   }
   if (!cambio) return txt;
   const eol = txt.includes('\r\n') ? '\r\n' : '\n';
@@ -132,8 +158,9 @@ function markdowns(root, rel) {
 
 /** Contenido nuevo de cada fichero afectado, calculado ANTES de mover: [{ viejo, nuevo, txt }]. */
 function reescrituras(root, mover, quitar) {
-  const traducir = traductor(mover);
-  const movidos = mover.flatMap(({ de }) => markdowns(root, de));
+  const traducir = traductor(mover, paths.detectarLayout(root));
+  // los que se mueven y, además, el resto de faro/ (notebooks/ no se mueve, pero cita a sus vecinas)
+  const movidos = [...new Set([...mover.flatMap(({ de }) => markdowns(root, de)), ...(existe(root, BASE) ? markdowns(root, BASE) : [])])];
   const raiz = fs.readdirSync(root, { withFileTypes: true })
     .filter((e) => e.isFile() && /\.md$/i.test(e.name) && !mover.some(({ de }) => de === e.name))
     .map((e) => e.name);
@@ -163,22 +190,47 @@ function reescrituras(root, mover, quitar) {
  * Que haria la migracion, sin tocar nada.
  * @returns {{ motivo: string|null, mover: {de,a}[], quitar: string[], reescribir: string[], choques: string[], avisos: string[] }}
  */
+// Carpetas que NO se mueven enteras al layout 'en': cada hijo va a su sitio (tabla EN de paths.js).
+const PARTIR = new Set(['gestion', 'gestion/cambios', 'gestion/reporting']);
+
+/** Movimientos al layout 'en' desde 'legado' (raiz) o 'faro' (faro/ con la taxonomia antigua). */
+function movimientosEn(root, layout, avisos) {
+  const pre = layout === 'faro' ? `${BASE}/` : '';
+  const fuentes = layout === 'faro' ? ['gestion', 'fuentes', 'documentos', 'flujos', 'borrador', 'notebooks', 'ESTADO.md', 'INICIATIVA.md']
+    : MIGRACION.map(([de]) => de);
+  const out = [];
+  const exacta = (l) => paths.EN.some(([de]) => de === l);
+  const visitar = (l) => {
+    const rel = pre + l;
+    if (!existe(root, rel)) return;
+    if (PARTIR.has(l) && !conEnlace(root, rel) && fs.statSync(path.join(root, rel)).isDirectory()) {
+      // primero los hijos con destino propio (informes -> reports/) y luego el resto (reporting/x -> reports/x):
+      // al reves, git mv anidaria la carpeta dentro de la que ya existe
+      const hijos = fs.readdirSync(path.join(root, rel)).map((e) => `${l}/${e}`);
+      for (const h of [...hijos.filter(exacta), ...hijos.filter((h) => !exacta(h))]) visitar(h);
+      return;
+    }
+    if (l === 'INICIATIVA.md' && existe(root, `${pre}ESTADO.md`)) {
+      avisos.push(`INICIATIVA.md y ESTADO.md conviven: se migra ESTADO.md y INICIATIVA.md se queda donde está (revísalo y bórralo si sobra).`);
+      return;
+    }
+    const a = paths.aEn(l);
+    if (a && a !== rel) out.push({ de: rel, a });
+  };
+  for (const f of fuentes) visitar(f);
+  return out;
+}
+
 function plan(root) {
   const vacio = { mover: [], quitar: [], reescribir: [], choques: [], avisos: [] };
-  if (paths.detectarLayout(root) === 'faro') {
-    const yaFaro = ['ESTADO.md', 'config.json', 'gestion'].some((f) => existe(root, `${BASE}/${f}`));
-    return { ...vacio, motivo: yaFaro ? `el repo ya tiene lo de FARO en ${BASE}/` : 'no hay nada de FARO en la raíz que migrar' };
+  const layout = paths.detectarLayout(root);
+  if (layout === 'en') {
+    const algo = ['config.json', 'STATUS.md', 'specs', 'tasks', 'decisions'].some((f) => existe(root, `${BASE}/${f}`));
+    return { ...vacio, motivo: algo ? `el repo ya tiene la estructura vigente en ${BASE}/` : 'no hay nada de FARO que migrar' };
   }
-  const avisos = []; const choques = []; const mover = [];
-  for (const [de, a] of MIGRACION) {
-    if (!existe(root, de)) continue;
-    if (de === 'INICIATIVA.md' && existe(root, 'ESTADO.md')) {
-      avisos.push(`INICIATIVA.md y ESTADO.md conviven: se migra ESTADO.md y INICIATIVA.md se queda en la raíz (revísalo y bórralo si sobra).`);
-      continue;
-    }
-    if (existe(root, a)) choques.push(a);
-    mover.push({ de, a });
-  }
+  const avisos = []; const choques = [];
+  const mover = movimientosEn(root, layout, avisos);
+  for (const { a } of mover) if (existe(root, a)) choques.push(a);
   const quitar = QUITAR.filter((q) => existe(root, q));
   const reescribir = reescrituras(root, mover, quitar).map((r) => r.nuevo);
   const motivo = conEnlace(root, BASE) ? `${BASE}/ es un enlace simbólico: la migración escribiría fuera del repo; sustitúyelo por una carpeta real`
@@ -207,6 +259,12 @@ function aplicar(root) {
   for (const q of p.quitar) {
     if (conGit && versionado(q)) git(root, ['rm', '-r', '-q', '-f', '--', q]);
     fs.rmSync(path.join(root, q), { recursive: true, force: true });
+  }
+  // Las carpetas partidas quedan vacias: fuera (si no, el repo seguiria pareciendo del layout anterior).
+  for (const pre of ['', `${BASE}/`]) {
+    for (const d of [...PARTIR].sort((x, y) => y.length - x.length)) {
+      try { fs.rmdirSync(path.join(root, pre + d)); } catch { /* no existe o no esta vacia */ }
+    }
   }
   for (const r of nuevos) if (!conEnlace(root, r.nuevo)) fs.writeFileSync(path.join(root, r.nuevo), r.txt);
   if (conGit && nuevos.length) {

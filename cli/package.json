@@ -1,6 +1,6 @@
 {
   "name": "faro-harness",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "Wizard de FARO (Forge-Agnostic Repo Operations): crea, trae o migra un repo de GitHub o GitLab con el harness para Claude Code: esqueleto, clasificación, main y develop, y plugin.",
   "keywords": [
     "faro",
@@ -41,7 +41,7 @@
     "@clack/prompts": "^1.7.0"
   },
   "scripts": {
-    "test": "node --test",
+    "test": "node --import ./test/apoyo/git-sin-firma.mjs --test",
     "prepublishOnly": "npm test"
   }
 }

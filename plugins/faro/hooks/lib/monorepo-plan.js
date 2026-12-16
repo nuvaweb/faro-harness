@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 
 const PLAN_FILE = 'gestion/monorepo-plan.json';   // relativa al layout antiguo; la real, planFile(root) (#293)
-const planFile = (root) => `${require('./paths.js')(root).dir('gestion')}/monorepo-plan.json`;
+const planFile = (root) => require('./paths.js')(root).ruta('gestion/monorepo-plan.json');
 const PLAN_VERSION = 1;
 const ID_RE = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const SEGMENTO_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/;       // org o repo de GitHub (no empieza por '-' ni '.')

@@ -49,7 +49,7 @@ faro/
 
 Cómo leerla, de arriba abajo: **qué es** (specs) → **qué cambia** (changes) → **quién lo hace** (tasks) → **por qué** (decisions) → **qué vigilamos** (governance, learnings) → **qué contamos** (docs, reports, presentations) → **materia prima y herramientas** (sources, flows, notebooks, scratch).
 
-`monorepo-plan.json` pasa a `faro/config/`, o se integra en `config.json` si es pequeño. Se decide al implementar.
+`monorepo-plan.json` pasa a `faro/config/monorepo-plan.json` (se queda aparte: lo escribe el plan del monorepo, no la persona).
 
 ## Quién escribe cada carpeta
 
@@ -77,7 +77,10 @@ Un agente que detecta un riesgo, un requisito o una lección lo apunta en su PR 
 | `gestion/aprendizajes/` | `learnings/` |
 | `gestion/reporting/informes/`, `presentaciones/` | `reports/`, `presentations/` |
 | `documentos/`, `fuentes/`, `flujos/`, `borrador/` | `docs/`, `sources/`, `flows/`, `scratch/` |
-| `gestion/resumen.json` | `.cache/summary.json` (generado; lo publica el CI si una integración lo necesita) |
+| `gestion/resumen.json` | `summary.json` (generado, pero **versionado**: es el contrato de lectura de las integraciones y `.cache/` no se sube) |
+| `gestion/monorepo-plan.json` | `config/monorepo-plan.json` |
+| `gestion/historico/` | `reports/historico/` |
+| `gestion/brainstorming/` y lo que quede en `gestion/` | `governance/` |
 
 Lo que no cambia: los comandos y las skills (`/faro:aplicar`, `tareas`…) y los textos para el usuario, que siguen en español.
 

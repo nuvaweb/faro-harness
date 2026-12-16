@@ -73,7 +73,7 @@ const fmtDate = (d) => d.toISOString().slice(0, 10);
 
 function openRisksCount() {
   try {
-    const text = fs.readFileSync(path.join(ROOT, `${SP}/risks.md`), 'utf8');
+    const text = fs.readFileSync(path.join(ROOT, `${require('./paths.js')(ROOT).ruta('gestion/risks.md')}`), 'utf8');
     return (text.match(/\|\s*abiert[oa]\b[^|]*\|/gi) || []).length;
   } catch {
     return 0;
@@ -87,7 +87,7 @@ const RISK_ESTADOS = ['abierto', 'abierta', 'mitigado', 'mitigada', 'cerrado', '
 // (typo, valor libre) — no rompe validate (RAID es prosa de gestion, no un contrato rigido), pero
 // avisa para que no se pierda un riesgo por un estado mal escrito.
 function riskEstadoIssues() {
-  let text; try { text = fs.readFileSync(path.join(ROOT, `${SP}/risks.md`), 'utf8'); } catch { return []; }
+  let text; try { text = fs.readFileSync(path.join(ROOT, `${require('./paths.js')(ROOT).ruta('gestion/risks.md')}`), 'utf8'); } catch { return []; }
   const rows = text.match(/^\|.+\|.+\|.+\|.+\|.+\|.+\|\s*$/gm) || [];
   const issues = [];
   for (const row of rows) {
@@ -108,9 +108,9 @@ function isScaffold(rel) {
 }
 function allDocs() {
   return [
-    ...walkFiles(SPEC_BASE), ...listFiles(`${SP}/brainstorming`),
-    ...listFiles(`${SP}/decisions`), ...listFiles(`${REPORTING}/informes`),
-    ...walkFiles(DOCS), ...listFiles(FLOWS), ...listFiles(SRC), ...walkFiles(`${REPORTING}/presentaciones`),
+    ...walkFiles(SPEC_BASE), ...listFiles(`${require('./paths.js')(ROOT).ruta('gestion/brainstorming')}`),
+    ...listFiles(`${require('./paths.js')(ROOT).ruta('gestion/decisions')}`), ...listFiles(`${require('./paths.js')(ROOT).ruta('gestion/reporting/informes')}`),
+    ...walkFiles(DOCS), ...listFiles(FLOWS), ...listFiles(SRC), ...walkFiles(`${require('./paths.js')(ROOT).ruta('gestion/reporting/presentaciones')}`),
   ].filter((f) => f && !isScaffold(f.rel));
 }
 

@@ -30,7 +30,7 @@ function parseFrontmatter(text) {
 }
 
 function informeExists(faseNum) {
-  return listFiles(`${REPORTING}/informes`).some((f) => f.name.endsWith(`fase-${faseNum}-informe.md`));
+  return listFiles(`${require('./paths.js')(ROOT).ruta('gestion/reporting/informes')}`).some((f) => f.name.endsWith(`fase-${faseNum}-informe.md`));
 }
 
 let _ini;
@@ -149,7 +149,7 @@ function validateEstado() {
     if (f.done + f.open === 0 && !(f.delegaEnHito && isDone(f.estado))) errs.push(`Fase ${f.num} sin tareas: anade una linea por issue del hito de la fase en la forja ('- [ ] #N · titulo — @quien', '[x]' si esta cerrado) — ver /faro:migrar-tareas.`);
     if (isDone(f.estado) && f.open > 0) errs.push(`Fase ${f.num} esta 'done' pero tiene ${f.open} tarea(s) abiertas.`);
     if (isDone(f.estado) && !informeExists(f.num)) {
-      errs.push(`Fase ${f.num} 'done' SIN informe: crea ${REPORTING}/informes/AAAA-MM-DD-fase-${f.num}-informe.md antes de cerrarla.`);
+      errs.push(`Fase ${f.num} 'done' SIN informe: crea ${require('./paths.js')(ROOT).ruta('gestion/reporting/informes')}/AAAA-MM-DD-fase-${f.num}-informe.md antes de cerrarla.`);
     }
   });
 

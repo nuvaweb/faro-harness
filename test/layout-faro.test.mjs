@@ -56,12 +56,12 @@ test('repo legado solo con INICIATIVA.md: se sigue leyendo ese', () => {
   assert.strictEqual(paths(r).ESTADO, 'INICIATIVA.md');
 });
 
-test('repo nuevo, sin marcas de FARO: nace con faro/', () => {
+test('repo nuevo, sin marcas de FARO: nace con faro/ en el layout vigente (#42)', () => {
   const r = repo({ 'src/index.js': '' });
   const P = paths(r);
-  assert.strictEqual(P.layout, 'faro');
+  assert.strictEqual(P.layout, 'en');
   assert.strictEqual(P.legado, false);
-  assert.strictEqual(P.ESTADO, 'faro/ESTADO.md');
+  assert.strictEqual(P.ESTADO, 'faro/STATUS.md');
 });
 
 test('una carpeta faro/ ajena (sin nada de FARO dentro) no cambia un repo legado', () => {

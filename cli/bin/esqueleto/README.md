@@ -8,8 +8,11 @@ Abre este repo con Claude Code. El plugin `faro` se instala solo y `/faro:inicia
 
 ## Estructura
 
-- `faro/documentos/`: documentación controlada.
-- `faro/gestion/`: cambios, reporting, riesgos y KPIs.
-- `faro/fuentes/`: material de partida.
-- `faro/flujos/`, `faro/notebooks/` y `scripts/`: capa técnica.
-- `faro/borrador/`: pruebas desechables, sin versionar.
+- `faro/docs/`: documentación controlada.
+- `faro/specs/` y `faro/changes/`: cambios spec-driven.
+- `faro/tasks/` y `faro/decisions/`: tareas vivas y decisiones.
+- `faro/governance/`: requisitos, riesgos, KPIs y cumplimiento.
+- `faro/reports/` y `faro/presentations/`: reporting.
+- `faro/sources/`: material de partida.
+- `faro/flows/`, `faro/notebooks/` y `scripts/`: capa técnica.
+- `faro/scratch/`: pruebas desechables, sin versionar.

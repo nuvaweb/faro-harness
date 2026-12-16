@@ -10,6 +10,7 @@ import { elegirDestino, finalizarLocal, asegurarPluginSuperpowers, asegurarCrede
 import { overrideMarketplace } from '../lib/gitcred.mjs';
 import { mostrarPermisos } from './preparar.mjs';
 import { elegirValidacion } from './paso-validacion.mjs';
+import { preguntarTrabajo } from '../lib/trabajo.mjs';
 import { plantillasMonorepo, appsDesdeFlags, validarIdApp, conPlantillasPublicas } from '../lib/monorepo.mjs';
 
 // ---------- flujo CREAR (repo nuevo desde el esqueleto) ----------
@@ -98,6 +99,10 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
   const destino = await elegirDestino(cfg, repoName);
   const baseDir = path.dirname(destino); cfg.workdir = baseDir; saveConfig(cfg);
 
+  // #42: cómo se trabaja (rama principal, worktrees de agentes en paralelo, IDE). Va a faro/config.json.
+  paso('Cómo se trabaja');
+  const trabajo = await preguntarTrabajo();
+
   say('');
   caja([
     `${C.d}Nombre${C.x}       ${C.g}${org}/${repoName}${C.x}`,
@@ -106,6 +111,7 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
     ...(monorepo ? [`${C.d}Estructura${C.x}   ${C.g}monorepo${C.x}`, ...apps.map((a) => `${C.d}  apps/${a.id}${C.x}  ${a.rol} ${C.d}(${a.repo})${C.x}`)] : []),
     `${C.d}Topics${C.x}       ${topics.join(' · ')}`,
     `${C.d}Clon en${C.x}      ${destino}`,
+    `${C.d}Rama${C.x}         ${trabajo.flujo.rama_principal} ${C.d}· worktrees en ${trabajo.worktrees.carpeta} (${trabajo.worktrees.herramienta}, máx. ${trabajo.worktrees.max_agentes})${C.x}`,
   ], { titulo: 'Resumen', color: C.g });
   say('');
   if (DRY) { ok('(dry-run) Flujo validado — no se ha creado nada.'); say(''); return; }
@@ -163,6 +169,7 @@ async function flujoCrear(auth, org, cfg, catalogoEntrada, esOwner, ctx) {
     plantilla: plantillaUsada, plantillaKey: plantillaUsada ? plantilla : null,
     monorepo: monorepo ? { apps } : null,
     validacion: val.validacion, dePago: val.dePago, publico: val.publico,
+    flujo: trabajo.flujo, worktrees: trabajo.worktrees,
   }, ctx);
   await asegurarPlugins();
 

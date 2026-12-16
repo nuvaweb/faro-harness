@@ -459,7 +459,7 @@ function documentosReferencia(root) {
       else if (st.isFile() && filtro(e, `${rel}/${e}`)) anadir(a, `${rel}/${e}`);
     }
   };
-  const dec = `${P.dir('gestion')}/decisions`;
+  const dec = P.dir('decisiones');
   recorrer(path.join(root, dec), dec, (e) => /\.md$/i.test(e), 5);
   recorrer(path.join(root, P.specBase), P.specBase, (e, r) => /\/specs\//.test(r) && /\.md$/i.test(e), 0);
   return out;

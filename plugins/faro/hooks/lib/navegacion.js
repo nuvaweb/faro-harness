@@ -26,8 +26,9 @@ const fasesLite = require('./fases-lite.js');
 function R(root) {
   const P = require('./paths.js')(root);
   const g = P.dir('gestion');
-  return { CAMBIOS: `${P.specBase}/changes`, SPECS: `${P.specBase}/specs`, REQS: `${g}/requisitos.md`, RIESGOS: `${g}/risks.md`,
-    GESTION: g, TAREAS: `${g}/tareas`, DOCS: P.dir('documentos'), ESTADO: P.ESTADO };
+  return { CAMBIOS: `${P.specBase}/changes`, SPECS: `${P.specBase}/specs`, REQS: P.ruta('gestion/requisitos.md'), RIESGOS: P.ruta('gestion/risks.md'),
+    GESTION: g, GESTIONES: P.GESTION_DIRS, TAREAS: P.dir('tareas'), DOCS: P.dir('documentos'), ESTADO: P.ESTADO };
+  // #42: en el layout 'en' lo que colgaba de gestion/ vive en varias carpetas (decisions/, specs/, reports/...): se recorren todas.
 }
 const TOPE_FICHEROS = 4000;
 const NO_ENTRAR = new Set(['node_modules', '.git', '.claude', '.hg', 'dist', 'build']);
@@ -197,7 +198,7 @@ function buscarDocs(root, id) {
   const verifica = (f) => docIdDe(f) === id;
   const nombre = (f) => f.split('/').pop().toLowerCase();
   // documentos/ primero (es donde viven); gestion/ solo si alli no esta.
-  for (const [dir, opts] of [[R(root).DOCS, {}], [R(root).GESTION, { saltar: [R(root).TAREAS] }]]) {
+  for (const [dir, opts] of [[R(root).DOCS, {}], ...R(root).GESTIONES.map((d) => [d, { saltar: [R(root).TAREAS] }])]) {
     const todos = ficherosMd(root, dir, opts);
     const porNombre = todos.filter((f) => nombre(f) === minus + '.md' || nombre(f).startsWith(minus + '-')).filter(verifica);
     const halladas = porNombre.length ? porNombre : todos.filter(verifica);
@@ -314,7 +315,7 @@ function citas(root, texto) {
   const dirsPropios = a.tipo === 'cambio' ? [`${R(root).CAMBIOS}/${a.id}/`, `${R(root).CAMBIOS}/archive/${a.id}/`] : [];
   const presupuesto = { n: TOPE_FICHEROS };
   const ficheros = [R(root).ESTADO,
-    ...ficherosMd(root, R(root).GESTION, { saltar: [R(root).TAREAS], presupuesto }),
+    ...R(root).GESTIONES.flatMap((d) => ficherosMd(root, d, { saltar: [R(root).TAREAS], presupuesto })),
     ...ficherosMd(root, R(root).DOCS, { presupuesto })];
   for (const rel of ficheros) {
     if (propios.has(rel) || dirsPropios.some((d) => rel.startsWith(d))) continue;

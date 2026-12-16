@@ -17,6 +17,7 @@ import { archivarRepo } from '../lib/migrar.mjs';
 import { mostrarPermisos } from './preparar.mjs';
 import { asegurarMantenedor } from '../lib/alta.mjs';
 import { elegirValidacion } from './paso-validacion.mjs';
+import { preguntarTrabajo } from '../lib/trabajo.mjs';
 import { consultaCi, generarCi } from '../lib/validacion.mjs';
 import { configurarRemotoSeamless, asegurarPluginSuperpowers, asegurarCredencialesPlugins, revisarPlantillasLegadas, overlayFaro, mergeGitignore, FARO_ROOTS, carpetasFaroQueFaltan, inventarioRamas, asegurarDevelopLocal, normalizarPrincipalLocal, cdSugerido, estamparIdentidad, escribirSettingsPlugin, migrarCopiaLegada, leerMetaRepo, escribirMetaRepo, aplicarExigirPipeline } from '../lib/repo.mjs';
 
@@ -188,7 +189,13 @@ async function flujoAdoptar(auth, org, cfg, catalogo, esOwner, ctx) {
 
   // Metadato v2 (el harness lo LEE), con MERGE sobre lo previo: conserva alias y claves extra (un
   // `domain` heredado incluido, que ya no se usa ni se toca) y borra el nombre legado.
-  escribirMetaRepo(destino, { ...(metaPrevia || {}), teams: (metaPrevia && metaPrevia.teams) || [], tags: (metaPrevia && metaPrevia.tags) || [], validacion: val.validacion });
+  // #42: rama principal y worktrees, solo si el repo aún no los declara (lo ya decidido no se vuelve a preguntar)
+  const trabajo = metaPrevia && metaPrevia.flujo && metaPrevia.worktrees ? {} : await preguntarTrabajo({ destino });
+  escribirMetaRepo(destino, {
+    ...(metaPrevia || {}), teams: (metaPrevia && metaPrevia.teams) || [], tags: (metaPrevia && metaPrevia.tags) || [], validacion: val.validacion,
+    ...(trabajo.flujo ? { flujo: { ...trabajo.flujo, ...((metaPrevia && metaPrevia.flujo) || {}) } } : {}),
+    ...(trabajo.worktrees ? { worktrees: { ...trabajo.worktrees, ...((metaPrevia && metaPrevia.worktrees) || {}) } } : {}),
+  });
   estamparIdentidad(destino, auth, perfil);   // identidad del LOGIN al git config local -> telemetria coherente
   // Modelo PLUGIN: retira la copia legada del harness (la existente O la que acaba de traer el overlay
   // del template) y declara la distribucion del plugin en settings — todo entra en el commit de adopcion.

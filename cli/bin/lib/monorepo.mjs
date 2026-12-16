@@ -66,10 +66,12 @@ function appsDesdeFlags(nat, plantillaKey) {
 // Metadato de clasificación del repo (.faro.json). `plantilla` = clave del catálogo, solo en app única:
 // en un monorepo cada app se registra en monorepo.apps.<id>. Sin área/departamento (`domain`): ya no
 // se escribe; si el .faro.json previo lo trae, fusionarMeta lo conserva sin tocarlo.
-function payloadMeta({ teams = [], tags = [], naturaleza = null, plantilla = null, validacion = null } = {}) {
+function payloadMeta({ teams = [], tags = [], naturaleza = null, plantilla = null, validacion = null, flujo = null, worktrees = null } = {}) {
   const out = { teams: teams || [], tags: tags || [] };
   if (naturaleza) out.naturaleza = naturaleza;
   if (plantilla) out.plantilla = plantilla;
+  if (flujo) out.flujo = flujo;             // #42: rama principal (la lee lib/flujo.js del plugin)
+  if (worktrees) out.worktrees = worktrees; // #42: agentes en paralelo
   return out;
 }
 

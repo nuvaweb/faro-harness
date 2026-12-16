@@ -10,7 +10,7 @@ module.exports = function ({ fs, path, ROOT, SP, REPORTING, ESTADO_FILE, parseEs
 function semanalPendiente() {
   if (!parseEstado()) return false; // sin iniciativa no hay nada que informar (onboarding pendiente)
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  return !listFiles(`${REPORTING}/informes`).some((f) => {
+  return !listFiles(`${require('./paths.js')(ROOT).ruta('gestion/reporting/informes')}`).some((f) => {
     const m = f.name.match(/^(\d{4}-\d{2}-\d{2})-semanal-informe\.md$/);
     return m && new Date(m[1]) > weekAgo;
   });
@@ -68,11 +68,11 @@ function ensureWeeklyReport() {
     ...(recientes.length ? recientes : ['- sin movimientos']),
     '',
     '## Riesgos',
-    `- abiertos: ${risks} (${SP}/risks.md)`,
+    `- abiertos: ${risks} (${require('./paths.js')(ROOT).ruta('gestion/risks.md')})`,
     '',
   ];
 
-  const rel = `${REPORTING}/informes/${today}-semanal-informe.md`;
+  const rel = `${require('./paths.js')(ROOT).ruta('gestion/reporting/informes')}/${today}-semanal-informe.md`;
   try {
     fs.writeFileSync(path.join(ROOT, rel), lines.join('\n'), 'utf8');
     return rel;

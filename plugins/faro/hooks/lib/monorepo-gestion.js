@@ -104,8 +104,8 @@ function frontmatter(txt) {
 function docsDe(base) {
   const out = [];
   const P = paths(base);
-  for (const c of ['documentos', 'gestion']) {
-    for (const f of ficheros(base, P.dir(c))) {
+  for (const d of [P.dir('documentos'), ...P.GESTION_DIRS]) {   // #42: en el layout 'en' la gestion esta repartida
+    for (const f of ficheros(base, d)) {
       if (!f.endsWith('.md')) continue;
       const t = leer(path.join(base, f));
       if (t == null || t.length > MAX_BYTES) continue;
@@ -137,8 +137,8 @@ function leerGestion(base) {
       if (m) fases.push({ n: Number(m[1]), titulo: m[2], estado: m[3] });
     }
   }
-  const risks = leer(path.join(base, P.dir('gestion'), 'risks.md')) || '';
-  const reqs = leer(path.join(base, P.dir('gestion'), 'requisitos.md')) || '';
+  const risks = leer(path.join(base, P.ruta('gestion/risks.md'))) || '';
+  const reqs = leer(path.join(base, P.ruta('gestion/requisitos.md'))) || '';
   const riesgos = [...risks.matchAll(/^\|\s*(R-\d+)\s*\|/gm)].map((m) => m[1]);
   const requisitos = [...reqs.matchAll(/^##\s+(REQ-\d+)\b/gm)].map((m) => m[1]);
   const docs = docsDe(base);
@@ -193,7 +193,7 @@ function planConsolidar(root, id, { desplazamiento, clave, origen = null, plan =
   const PD = paths(root);   // layout del destino (la raiz)
   const dz = Number.isInteger(desplazamiento) ? desplazamiento : 100;
   const claveApp = clave || g.clave || id.toUpperCase().replace(/-/g, '');
-  const historicoA = `${PD.dir('gestion')}/historico/ESTADO-${claveApp}-${id}.md`;
+  const historicoA = PD.ruta(`gestion/historico/ESTADO-${claveApp}-${id}.md`);
   const p = {
     app: id, base: baseRel, clave: claveApp, desplazamiento: dz, origen,
     yaConsolidado: existe(path.join(root, historicoA)),
@@ -212,12 +212,14 @@ function planConsolidar(root, id, { desplazamiento, clave, origen = null, plan =
   // documentos conocidos de la raiz (para no duplicar doc_id)
   const rootDocs = new Map(docsDe(root).filter((d) => !d.rel.startsWith('apps/')).map((d) => [d.id, d.rel]));
   const destinos = new Set();
-  for (const c of CARPETAS) {
-    const og = PO.dir(c);
+  // #42: cada fichero se traduce por su ruta LOGICA (origen y destino pueden tener layouts distintos)
+  const origenes = CARPETAS.flatMap((c) => (c === 'gestion' ? PO.GESTION_DIRS : [PO.dir(c)]));
+  for (const og of origenes) {
     for (const rel of ficheros(base, og)) {
-      if (c === 'gestion' && (rel === `${og}/risks.md` || rel === `${og}/requisitos.md`)) continue;
-      if (c === 'gestion' && rel.startsWith(`${og}/tareas/`)) continue;
-      const a = PD.dir(c) + rel.slice(og.length);   // misma ruta dentro del area, en el layout del destino
+      const log = PO.logica(rel);
+      if (log === 'gestion/risks.md' || log === 'gestion/requisitos.md') continue;
+      if (log.startsWith('gestion/tareas/')) continue;
+      const a = PD.ruta(log);   // misma ruta logica, en el layout del destino
       let motivo = null;
       if (existe(path.join(root, a)) || destinos.has(a)) motivo = 'ya existe en la raíz';
       else if (rel.endsWith('.md')) {
@@ -231,7 +233,7 @@ function planConsolidar(root, id, { desplazamiento, clave, origen = null, plan =
       } else { destinos.add(a); p.movimientos.push({ de: `${baseRel}/${rel}`, a }); }
     }
   }
-  if (existe(path.join(base, PO.dir('gestion'), 'tareas'))) p.avisos.push(`${PO.dir('gestion')}/tareas de ${id} NO se mueve: los números de issue de otro repositorio chocarían con los de la raíz (sus referencias pasan a org/repo#N).`);
+  if (existe(path.join(base, PO.dir('tareas')))) p.avisos.push(`${PO.dir('tareas')} de ${id} NO se mueve: los números de issue de otro repositorio chocarían con los de la raíz (sus referencias pasan a org/repo#N).`);
   if (existe(path.join(base, 'pnpm-lock.yaml'))) p.avisos.push(`apps/${id}/pnpm-lock.yaml se deja en su sitio: tras consolidar ejecuta 'pnpm install' en la raíz para generar el único lockfile y bórralo de la app.`);
   if (g.estado) decidir({ id: `fusion-faseo:${id}`, pregunta: `¿Cómo se fusionan las fases abiertas de ${id} en el faseo de la raíz? (el ESTADO original queda archivado en ${historicoA})`, opciones: ['manual', 'omitir'], defecto: 'manual' });
   const claveRaiz = claveDe([...rootDocs.keys()].map((i) => ({ id: i })));
@@ -354,24 +356,26 @@ function aplicarConsolidar(root, plan, { git = true } = {}) {
   if (plan.yaConsolidado) { res.hechos.push(`${plan.app}: ya consolidada (existe ${plan.historico && plan.historico.a}); nada que hacer.`); return res; }
   const op = operaciones(root, git);
   const base = plan.base;
-  const go = paths(path.join(root, base)).dir('gestion');   // gestion del origen
-  const gd = paths(root).dir('gestion');                    // gestion de la raiz
+  const PGo = paths(path.join(root, base));   // layout del origen
+  const PGd = paths(root);                    // layout de la raiz
+  const reqO = PGo.ruta('gestion/requisitos.md'); const riesO = PGo.ruta('gestion/risks.md');
+  const reqD = PGd.ruta('gestion/requisitos.md'); const riesD = PGd.ruta('gestion/risks.md');
   try {
     // 1. fusionar requisitos y riesgos (se leen ANTES de mover nada)
-    const reqApp = leer(path.join(root, base, go, 'requisitos.md'));
+    const reqApp = leer(path.join(root, base, reqO));
     if (reqApp != null && plan.renumeraciones.requisitos.length) {
       const sec = calificarIssues(desplazar(seccionesRequisitos(reqApp), plan.desplazamiento), plan.origen);
-      const actual = leer(path.join(root, gd, 'requisitos.md'));
-      op.escribir(`${gd}/requisitos.md`, `${(actual == null ? '# Registro de requisitos\n' : actual.replace(/\r\n/g, '\n').replace(/\n+$/, '\n'))}\n${sec}`);
+      const actual = leer(path.join(root, reqD));
+      op.escribir(reqD, `${(actual == null ? '# Registro de requisitos\n' : actual.replace(/\r\n/g, '\n').replace(/\n+$/, '\n'))}\n${sec}`);
       res.hechos.push(`requisitos: ${plan.renumeraciones.requisitos.length} fusionados (+${plan.desplazamiento}).`);
     }
-    const riesgosApp = leer(path.join(root, base, go, 'risks.md'));
+    const riesgosApp = leer(path.join(root, base, riesO));
     if (riesgosApp != null && plan.renumeraciones.riesgos.length) {
-      const nuevo = fusionarRiesgos(leer(path.join(root, gd, 'risks.md')), calificarIssues(desplazar(riesgosApp, plan.desplazamiento), plan.origen));
-      op.escribir(`${gd}/risks.md`, nuevo);
+      const nuevo = fusionarRiesgos(leer(path.join(root, riesD)), calificarIssues(desplazar(riesgosApp, plan.desplazamiento), plan.origen));
+      op.escribir(riesD, nuevo);
       res.hechos.push(`riesgos: ${plan.renumeraciones.riesgos.length} fusionados (+${plan.desplazamiento}).`);
     }
-    for (const f of [`${go}/requisitos.md`, `${go}/risks.md`]) if (existe(path.join(root, base, f))) op.borrar(`${base}/${f}`);
+    for (const f of [reqO, riesO]) if (existe(path.join(root, base, f))) op.borrar(`${base}/${f}`);
 
     // 2. ESTADO original -> historico
     if (plan.historico) {
@@ -422,8 +426,8 @@ function aplicarConsolidar(root, plan, { git = true } = {}) {
 function referenciasColgantes(root, carpetas) {
   const P = paths(root);
   const defs = new Set();
-  for (const m of (leer(path.join(root, P.dir('gestion'), 'requisitos.md')) || '').matchAll(/^##\s+(REQ-\d+)\b/gm)) defs.add(m[1]);
-  for (const m of (leer(path.join(root, P.dir('gestion'), 'risks.md')) || '').matchAll(/^\|\s*(R-\d+)\s*\|/gm)) defs.add(m[1]);
+  for (const m of (leer(path.join(root, P.ruta('gestion/requisitos.md'))) || '').matchAll(/^##\s+(REQ-\d+)\b/gm)) defs.add(m[1]);
+  for (const m of (leer(path.join(root, P.ruta('gestion/risks.md'))) || '').matchAll(/^\|\s*(R-\d+)\s*\|/gm)) defs.add(m[1]);
   const colgantes = new Set();
   for (const c of carpetas) {
     for (const rel of ficheros(root, P.dir(c))) {

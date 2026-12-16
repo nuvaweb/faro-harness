@@ -7,7 +7,7 @@ module.exports = function (ctx) {
 
 // Formato validado: secciones '## KPI-NN · <nombre>' con campos '- definicion/linea_base/objetivo/fuente:'
 // y mediciones como sub-lista bajo '- mediciones:' ('  - AAAA-MM-DD: <valor> — evidencia: <ruta>').
-const KPIS_FILE = `${SP}/kpis.md`;
+const KPIS_FILE = `${require('./paths.js')(ROOT).ruta('gestion/kpis.md')}`;
 const KPI_FIELDS = ['definicion', 'linea_base', 'objetivo', 'fuente'];
 const KPI_STALE_DAYS = 30;
 

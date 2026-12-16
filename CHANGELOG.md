@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## 3.18.0 — 2026-12-16
+
+### Añadido
+
+- **`faro/` en inglés y plana** (#42). Un repo nuevo nace con `faro/{specs,changes,tasks,decisions,governance,learnings,docs,
+  reports,presentations,sources,flows,notebooks,scratch}/`, `faro/STATUS.md` y `faro/config.json`: un nivel, un idioma y
+  agrupado por propósito (OpenSpec, ADR, RAID). Decisión: `faro/gestion/decisions/2026-12-08-carpetas-faro-en-ingles.md`.
+  - **Lectura de los tres layouts**: `en` (el vigente), `faro` (`faro/gestion/…`, `faro/ESTADO.md`) y `legado` (en la raíz).
+    `lib/paths.js` traduce las rutas lógicas al layout del repo; ningún repo existente cambia de sitio sin pedirlo.
+  - **`harness.js migrar-layout`** lleva a `en` tanto los repos con FARO en la raíz como los de `faro/gestion/`, con `git mv`
+    y sin mover nada si un destino ya existe.
+  - Agentes, skills y documentación citan las rutas nuevas.
+
+### Corregido
+
+- En el layout `en`, la navegación por citas y `doc_id` y los documentos sin tarea de `ESTADO.md`/`STATUS.md` miraban solo
+  `governance/`: ahora recorren también `decisions/`, `specs/`, `changes/`, `reports/`, `presentations/` y `learnings/`.
+
 ## 3.17.1 — 2026-12-16
 
 ### Corregido

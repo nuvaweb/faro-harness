@@ -155,7 +155,7 @@ function documentosSinTarea(root, { ahora = new Date(), dias = 30 } = {}) {
   const leer = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
   const tieneRef = (t) => /(^|[^\w&])#\d+\b/.test(t);
   const desde = ahora.getTime() - dias * DIA;
-  const dirDec = P.abs(path.join(P.dir('gestion'), 'decisions'));
+  const dirDec = P.abs(P.ruta('gestion/decisions'));   // #42: ruta logica, nunca dir('gestion') + subcarpeta
   let ns = [];
   try { ns = fs.readdirSync(dirDec); } catch { ns = []; }
   for (const n of ns) {
