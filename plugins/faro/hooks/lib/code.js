@@ -566,6 +566,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
       '- ANTES de implementar algo no trivial: consulta las MEJORES PRACTICAS VIGENTES del stack (WebSearch/docs oficiales/skills), no memoria pre-entrenada — el tooling cambia rapido y la solucion debe ser la actual.',
       '- CODIGO MUERTO: al cerrar un cambio, revisa exports/funciones/deps sin uso (knip en el workspace, ts-prune/depcheck por app) y eliminalos en el mismo cambio — no se acumulan.',
       '- TESTS CON BASE DE DATOS: el esquema se crea UNA vez por ejecucion (setup global que aplica migraciones y seed) y cada test parte de una copia barata de esa base: CREATE DATABASE ... TEMPLATE en Postgres, transaccion con rollback, o copia del fichero en SQLite. NUNCA reaplicar init/migraciones en cada test o fichero: es lo que mas tiempo de pipeline gasta. Una sola instancia de base por job de CI.',
+      '- GENERADOS: un test valida INVARIANTES (cada puerto con su adaptador en cada runtime, nada sin cablear), NUNCA el texto entero de un fichero generado (informe, inventario, *.gen.*). Lo generado no se versiona: va al .gitignore y el CI lo regenera en main (job «generados» de harness.js ci). Un inventario que editan todas las ramas (puertos, catalogos, registros) va repartido: un fichero por contexto o junto al codigo que declara, nunca una lista central.',
     ];
   };
   const testDisciplineLines = () => {
@@ -578,6 +579,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
       '- ANTES de implementar algo no trivial: consulta las MEJORES PRACTICAS VIGENTES del stack (WebSearch/docs oficiales/skills), no memoria pre-entrenada — el tooling cambia rapido y la solucion debe ser la actual.',
       '- CODIGO MUERTO: al cerrar un cambio, revisa exports/funciones/deps sin uso (knip/ts-prune/depcheck en JS-TS, vulture en Python, o el linter del stack) y eliminalos en el mismo cambio — no se acumulan.',
       '- TESTS CON BASE DE DATOS: el esquema se crea UNA vez por ejecucion (setup global que aplica migraciones y seed) y cada test parte de una copia barata de esa base: CREATE DATABASE ... TEMPLATE en Postgres, transaccion con rollback, o copia del fichero en SQLite. NUNCA reaplicar init/migraciones en cada test o fichero: es lo que mas tiempo de pipeline gasta. Una sola instancia de base por job de CI.',
+      '- GENERADOS: un test valida INVARIANTES (cada puerto con su adaptador en cada runtime, nada sin cablear), NUNCA el texto entero de un fichero generado (informe, inventario, *.gen.*). Lo generado no se versiona: va al .gitignore y el CI lo regenera en main (job «generados» de harness.js ci). Un inventario que editan todas las ramas (puertos, catalogos, registros) va repartido: un fichero por contexto o junto al codigo que declara, nunca una lista central.',
     ];
   };
 

@@ -108,7 +108,10 @@ Antes de colocar un artefacto, decide su **ROL**:
 | **Teoría / hipótesis** (pensar) | exploración, brainstorm, idea a validar | fase 0 del cambio → `faro/gestion/cambios/changes/<cambio>/` (decanta en `proposal.md`) |
 | **Validación / práctica con valor** (demostrar) | el MÉTODO (notebook/script) + la CONCLUSIÓN | el método en `faro/notebooks/` (o `scripts/` si reutilizable); la CONCLUSIÓN en un **ANA** de `faro/documentos/analisis/` que lo referencia; la evidencia en `faro/fuentes/` o junto al notebook |
 | **Tanteo desechable** | probar algo de usar y tirar | `faro/borrador/` (gitignored, no se commitea) |
+| **Generado** (informe, inventario, `*.gen.*`) | lo produce un script o una herramienta | **no se versiona**: va al `.gitignore` y el CI lo regenera en la rama principal (job «generados» de `harness.js ci`, publicado como artefacto) |
 | **Material recibido** | brutos, diccionarios, evidencia de partida | `faro/fuentes/` |
+
+**Lo generado no se versiona.** Un fichero que produce un script, commiteado y comparado entero en un test, queda desfasado cada vez que otro MR entra en main: todos los MR abiertos fallan y chocan en él. Se saca de git, se regenera en el CI y los tests validan invariantes (cada puerto con su adaptador, nada sin cablear), no su texto. Los inventarios que editan todas las ramas (puertos, catálogos, registros) se reparten: un fichero por contexto o junto al código que declaran. `harness.js validate` avisa con `[generados]` y `[conflictos]`.
 
 **Regla resumen:** `faro/documentos/` = **solo prosa**; el método técnico (jupyter, tests, datos de trabajo) va en la **capa técnica** (`faro/notebooks/` · `scripts/`; en worker/app también `src/` + `test/`) y el documento lo referencia; **nunca un notebook dentro de `faro/documentos/`**.
 

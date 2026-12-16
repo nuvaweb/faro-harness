@@ -262,6 +262,7 @@
           "plugins/faro/hooks/lib/despliegue-terraform.js",
           "plugins/faro/hooks/lib/generados.js",
           "plugins/faro/hooks/lib/ci-ahorro.js",
+          "plugins/faro/hooks/lib/generados-ci.js",
           "plugins/faro/hooks/lib/contrato.js",
           "plugins/faro/hooks/lib/reconocer.js",
           "plugins/faro/hooks/lib/monorepo.js",
@@ -271,6 +272,7 @@
           "plugins/faro/hooks/lib/app-nueva.js"
         ],
         "tests": [
+          "test/generados-ci.test.mjs",
           "test/ci-generado.test.mjs",
           "test/despliegue-nucleo.test.mjs",
           "test/despliegue-cloudflare.test.mjs",

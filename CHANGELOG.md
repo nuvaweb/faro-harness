@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## 3.14.0 — 2026-12-16
+
+### Añadido
+
+- Generados que no rompen pipelines:
+  - `validate` avisa con `[generados]` cuando un fichero generado (por nombre, como `*.gen.*`, o por
+    cabecera «generado por…») está versionado y un test lo compara entero: falla en todos los MR abiertos
+    cada vez que otro entra en main. Y con `[conflictos]` cuando un fichero lo cambia la mayoría de los
+    últimos commits de main (inventario o registro central), sin contar lockfiles.
+  - `harness.js ci` añade el job «generados» si `package.json` tiene un script de generación
+    (`generate`, `gen`, `codegen`, `gen:*`…): regenera solo en la rama principal o en un pipeline
+    programado, nunca en los MR, y publica lo cambiado como artefacto.
+  - Regla para los tests, `/faro:tests` y `revisor-code`: un test valida invariantes, no el texto de un
+    generado; comparar uno entero es NO APTO. Documentado en «Dónde va cada cosa».
+
 ## 3.13.0 — 2026-12-16
 
 ### Añadido
