@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## 3.17.0 — 2026-12-16
+
+### Añadido
+
+- **`validate` revisa el reparto de tests de un CI hecho a mano** (#112), en monorepo y repo normal. Avisa de `--shard` en un
+  monorepo (reparte ficheros y la caché por paquete no sirve: mejor un job por grupo de paquetes con `--filter`), de las
+  opciones que el CI añade al test y el script ya trae (`-- --passWithNoTests` dos veces: Vitest aborta y caen todos los jobs)
+  y de los paquetes con tests que no cubre ningún job repartido por `--filter` (sus tests no corren en ningún pipeline).
+
 ## 3.16.0 — 2026-12-16
 
 ### Añadido

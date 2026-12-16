@@ -275,6 +275,7 @@
         "tests": [
           "test/generados-ci.test.mjs",
           "test/ci-generado.test.mjs",
+          "test/ci-reparto.test.mjs",
           "test/despliegue-nucleo.test.mjs",
           "test/despliegue-cloudflare.test.mjs",
           "test/despliegue-terraform.test.mjs",

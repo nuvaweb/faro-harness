@@ -155,6 +155,133 @@ function avisos(root) {
   const textos = [gl || '', ...ficheros.map((f) => leer(path.join(dir, f)) || '')].join('\n');
   if (e && (gl || ficheros.length) && !textos.includes(e.script)) out.push(`El repo tiene e2e (${e.script}) y el CI no los corre: deben correr al integrarse en main (y a mano), no en cada MR. \`harness.js ci\` genera ese job en un CI nuevo.`);
   out.push(...revisarTestsDb(root));
+  out.push(...revisarReparto(root));
+  return out;
+}
+
+// --- Reparto de tests de un CI hecho a mano (#112) ------------------------------------------------------
+// El generado corre un job con el filtro de cambios de pnpm; uno hecho a mano suele repartir por su
+// cuenta. Tres fallos caros y silenciosos, vistos en un monorepo real:
+//   - --shard en un monorepo: reparte FICHEROS, asi que cada trozo instala y transforma de todo y la
+//     cache por paquete (turbo/nx) no sirve. Repartir por paquetes (--filter) la aprovecha.
+//   - opciones que el CI añade al test (`-- --passWithNoTests`) y que el script ya trae: Vitest aborta
+//     con una opcion repetida y caen TODOS los jobs.
+//   - jobs repartidos por --filter que dejan paquetes fuera: sus tests dejan de correr sin aviso.
+const globRe = (g) => new RegExp(`^${g.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\u0000/g, '.*').replace(/\?/g, '[^/]')}$`);
+function leerJson(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } }
+function patronesWorkspace(root) {
+  let txt = null;
+  try { txt = fs.readFileSync(path.join(root, 'pnpm-workspace.yaml'), 'utf8'); } catch { /* sin pnpm */ }
+  if (txt) {
+    const out = []; let dentro = false;
+    for (const l of txt.split(/\r?\n/)) {
+      if (/^packages\s*:/.test(l)) { dentro = true; continue; }
+      if (dentro && /^\S/.test(l)) break;
+      const m = dentro && l.match(/^\s*-\s*['"]?([^'"#]+?)['"]?\s*(#.*)?$/);
+      if (m) out.push(m[1].trim());
+    }
+    return out;
+  }
+  const p = leerJson(path.join(root, 'package.json'));
+  const ws = p && (Array.isArray(p.workspaces) ? p.workspaces : p.workspaces && p.workspaces.packages);
+  return Array.isArray(ws) ? ws : [];
+}
+// Paquetes del workspace {nombre, dir, test}; sin workspace, el de la raiz (dir '.').
+function paquetes(root) {
+  const pats = patronesWorkspace(root).map((p) => p.replace(/^\.\//, '').replace(/\/$/, ''));
+  if (!pats.length) {
+    const p = leerJson(path.join(root, 'package.json'));
+    return p ? [{ nombre: p.name || '.', dir: '.', test: (p.scripts && p.scripts.test) || '' }] : [];
+  }
+  const si = pats.filter((p) => !p.startsWith('!')).map(globRe);
+  const no = pats.filter((p) => p.startsWith('!')).map((p) => globRe(p.slice(1)));
+  const out = [];
+  const visitar = (rel, prof) => {
+    if (prof > 4) return;
+    let ents = [];
+    try { ents = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      if (!e.isDirectory() || e.name === 'node_modules' || e.name.startsWith('.')) continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (si.some((x) => x.test(r)) && !no.some((x) => x.test(r))) {
+        const p = leerJson(path.join(root, r, 'package.json'));
+        if (p) out.push({ nombre: p.name || r, dir: r, test: (p.scripts && p.scripts.test) || '' });
+      }
+      visitar(r, prof + 1);
+    }
+  };
+  visitar('', 0);
+  return out;
+}
+function textosCi(root) {
+  const out = [];
+  try { out.push(fs.readFileSync(path.join(root, '.gitlab-ci.yml'), 'utf8')); } catch { /* sin GitLab */ }
+  const dir = path.join(root, '.github', 'workflows');
+  let fs_ = [];
+  try { fs_ = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)); } catch { /* sin workflows */ }
+  for (const f of fs_) { try { out.push(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { /* ilegible */ } }
+  return out;
+}
+// Lineas de CI que lanzan tests (pnpm/npm/yarn/turbo/nx run test, vitest, jest).
+const LANZA_TEST = /\b(vitest|jest)\b|\b(pnpm|npm|yarn|bun|turbo|nx)\b[^\n#]*\btest\b/;
+const FILTRO = /(?:--filter(?:=|\s+)|-F\s+)("[^"]*"|'[^']*'|[^\s;&|]+)/g;
+function cubre(valor, p) {
+  let v = valor.replace(/^\.\.\.\^?/, '').replace(/\^?\.\.\.$/, '').replace(/^\{(.*)\}$/, '$1');
+  if (/^\.{1,2}\//.test(v) || v === '.') {
+    v = v.replace(/^\.\//, '').replace(/\/$/, '');
+    return globRe(v).test(p.dir) || p.dir.startsWith(`${v.replace(/\/\*\*?$/, '')}/`) && /\*\*$/.test(v) || p.dir === v;
+  }
+  return globRe(v).test(p.nombre);
+}
+function revisarReparto(root) {
+  const textos = textosCi(root);
+  if (!textos.length) return [];
+  const pkgs = paquetes(root);
+  const mono = pkgs.length > 1 || (pkgs.length === 1 && pkgs[0].dir !== '.');
+  const lineas = textos.join('\n').split(/\r?\n/).filter((l) => !/^\s*#/.test(l) && LANZA_TEST.test(l));
+  const out = [];
+  if (mono && lineas.some((l) => /--shard\b/.test(l))) {
+    out.push('El CI reparte los tests con --shard en un monorepo: cada trozo instala y transforma de todo y la caché por paquete (turbo/nx) no sirve. Reparte por paquetes, un job por grupo con --filter, y uno de «resto» que coja lo que no esté en ningún grupo.');
+  }
+  // Opciones que el CI añade tras '--' y que el script test de algun paquete ya trae.
+  const dup = new Map();
+  for (const l of lineas) {
+    const tras = l.split(/\s--\s/).slice(1).join(' ');
+    for (const t of tras.split(/\s+/).filter((x) => /^--?[A-Za-z]/.test(x))) {
+      const op = t.replace(/['"]/g, '').split('=')[0];
+      if (op === '--shard') continue;
+      for (const p of pkgs) {
+        if (p.test.split(/\s+/).some((x) => x.split('=')[0] === op)) {
+          if (!dup.has(op)) dup.set(op, new Set());
+          dup.get(op).add(p.nombre);
+        }
+      }
+    }
+  }
+  if (dup.size) {
+    const det = [...dup].map(([op, s]) => `${op} (ya en el script test de ${[...s].slice(0, 6).join(', ')}${s.size > 6 ? '…' : ''})`).join('; ');
+    out.push(`El CI añade a los tests opciones que el script ya trae (duplicadas): ${det}. Vitest aborta con una opción repetida y caen todos los jobs: déjala en un solo sitio (mejor en la config de cada paquete, p. ej. passWithNoTests en vitest.config).`);
+  }
+  // Cobertura del reparto por --filter: solo si hay jobs de test con filtro y ninguno los coge todos.
+  if (mono) {
+    const conTest = pkgs.filter((p) => p.test);
+    let todos = false;
+    const cubiertos = new Set();
+    for (const l of lineas) {
+      const vals = [...l.matchAll(FILTRO)].map((m) => m[1].replace(/^['"]|['"]$/g, ''));
+      if (!vals.length || vals.some((v) => v.includes('['))) { todos = true; break; }
+      const neg = vals.filter((v) => v.startsWith('!')).map((v) => v.slice(1));
+      const pos = vals.filter((v) => !v.startsWith('!'));
+      for (const p of conTest) {
+        const dentro = pos.length ? pos.some((v) => cubre(v, p)) : true;
+        if (dentro && !neg.some((v) => cubre(v, p))) cubiertos.add(p.nombre);
+      }
+    }
+    const fuera = todos ? [] : conTest.filter((p) => !cubiertos.has(p.nombre)).map((p) => p.nombre);
+    if (lineas.length && fuera.length) {
+      out.push(`Hay paquetes con tests fuera de todos los jobs del CI: ${fuera.slice(0, 8).join(', ')}${fuera.length > 8 ? ` y ${fuera.length - 8} más` : ''}. Sus tests no corren en ningún pipeline: añádelos a un grupo o crea un job de «resto» (--filter "!<grupo>"...).`);
+    }
+  }
   return out;
 }
 
@@ -244,4 +371,4 @@ export async function plantilla(ext, crear) {
 }
 `;
 
-module.exports = { e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
+module.exports = { revisarReparto, e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
