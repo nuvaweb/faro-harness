@@ -146,7 +146,8 @@ test('GitLab: job calidad solo en MR, GIT_DEPTH 0, trae la rama destino y compar
   assert.match(job, /GIT_DEPTH: "0"/);
   assert.match(job, /- git fetch -q origin "\$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"/);
   assert.match(job, /- python \.faro\/calidad\.py --ci --base "origin\/\$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"/);
-  assert.match(job, /rules:\n {4}- if: \$CI_PIPELINE_SOURCE == "merge_request_event"\n(?! {4}- if)/);
+  // en borrador queda manual (no saltado); fuera de él, solo en MR
+  assert.match(job, /rules:\n {4}- if: \$CI_MERGE_REQUEST_DRAFT == "true"\n {6}when: manual\n {4}- if: \$CI_PIPELINE_SOURCE == "merge_request_event"\n(?! {4}- if)/);
 });
 
 test('ci copia .faro/calidad.py (con las versiones fijadas en cabecera) y lo actualiza si cambia', () => {

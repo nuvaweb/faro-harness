@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Añadido
+- **El CI generado (`harness.js ci`) gasta muchos menos minutos, en GitLab y en GitHub:**
+  - un commit nuevo en el MR cancela el pipeline superado (GitLab: `workflow:rules:auto_cancel` + `interruptible`; GitHub ya lo hacía). En la rama principal nunca se cancela;
+  - en un MR en borrador (`$CI_MERGE_REQUEST_DRAFT`, GitLab ≥ 17.10) los jobs quedan manuales. No se saltan: un pipeline verde de borrador dejaría fusionar sin gates al quitar el borrador;
+  - si el cambio solo toca documentación (`*.md`, `docs/`; `faro/` no cuenta), los gates salen en verde sin instalar nada. Se decide dentro del job, no con filtros de rutas, que dejan checks obligatorios pendientes. Si git no puede calcular el diff, corre todo;
+  - tope de 30 min por job (antes 60 en GitLab y 360 en GitHub) y `permissions: contents: read` en GitHub.
+- **`validate` avisa (`[ci]`) si el CI del repo no cancela los pipelines superados o lanza la batería completa en borradores.**
+- **Disciplina de tests: con base de datos, migrar una vez y clonar por test** (`TEMPLATE` en Postgres, rollback o copia en SQLite), nunca reaplicar el init en cada test.
+
 ## 3.12.2 — 2026-12-12
 
 ### Corregido

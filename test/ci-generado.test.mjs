@@ -159,3 +159,58 @@ test('ci: las reglas de GitLab usan la rama principal configurada, no un main fi
   assert.match(yml, /\$CI_COMMIT_BRANCH == "trunk"/);
   assert.ok(!/\$CI_COMMIT_BRANCH == "main"/.test(yml), `no debe quedar main fijo:\n${yml}`);
 });
+
+// Ahorro de minutos (lib/ci-ahorro.js): cancelar el pipeline superado y no gastar en borradores.
+test('ci GitLab: cancela el pipeline superado del MR (nunca en main) y deja manuales los jobs en borrador', () => {
+  const dir = repo('ci-ahorro-gitlab', 'git@gitlab.com:grupo/app.git', pkg({ lint: 'eslint .', test: 'vitest run' }));
+  const r = run([HARNESS, 'ci'], dir);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const yml = fs.readFileSync(path.join(dir, '.gitlab-ci.yml'), 'utf8');
+  assert.match(yml, /^workflow:\n  rules:\n    - if: \$CI_PIPELINE_SOURCE == "merge_request_event"\n      auto_cancel:\n        on_new_commit: interruptible\n    - if: \$CI_COMMIT_BRANCH == "main"\n      auto_cancel:\n        on_new_commit: none\n/m, yml);
+  assert.match(yml, /^default:\n  interruptible: true$/m, yml);
+  // gates y calidad: manuales en borrador (bloqueantes), nunca saltados
+  const borrador = yml.match(/- if: \$CI_MERGE_REQUEST_DRAFT == "true"\n      when: manual/g) || [];
+  assert.strictEqual(borrador.length, 2, `gates y calidad deben quedar manuales en borrador:\n${yml}`);
+  assert.ok(!/when: never/.test(yml), 'saltar los jobs en borrador dejaría fusionar sin gates');
+});
+
+test('ci GitLab con Turborepo: no comparte la caché protegida por su cuenta, avisa del compromiso', () => {
+  const dir = repo('ci-ahorro-turbo', 'git@gitlab.com:grupo/app.git', (d) => {
+    pkg({ test: 'turbo run test' })(d);
+    fs.writeFileSync(path.join(d, 'turbo.json'), '{}');
+  });
+  const r = run([HARNESS, 'ci'], dir);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /separate caches for protected branches/);
+  assert.ok(!/unprotect/.test(fs.readFileSync(path.join(dir, '.gitlab-ci.yml'), 'utf8')), 'unprotect deja a un MR envenenar la caché de main');
+});
+
+test('ci: un cambio solo de documentación sale en verde sin instalar (GitLab y GitHub), con tope de tiempo', () => {
+  const gl = repo('ci-docs-gl', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gl);
+  const y1 = fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8');
+  assert.ok(y1.indexOf('CI_MERGE_REQUEST_DIFF_BASE_SHA') < y1.indexOf('npm ci'), 'el salto va antes de instalar');
+  assert.match(y1, /timeout: 30m/);
+  const gh = repo('ci-docs-gh', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gh);
+  const y2 = fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8');
+  assert.match(y2, /fetch-depth: 2/);
+  assert.match(y2, /FARO_SOLO_DOCS=1/);
+  assert.match(y2, /- run: npm run test\n        if: env.FARO_SOLO_DOCS != '1'/, y2);
+  assert.match(y2, /^permissions:\n  contents: read$/m);
+  assert.strictEqual((y2.match(/timeout-minutes: 30/g) || []).length, 2, 'gates y calidad');
+  assert.ok(!/paths-ignore|paths:/.test(y2), 'filtros de rutas dejan checks obligatorios pendientes');
+});
+
+test('ci-ahorro: validate avisa de un CI que no cancela superados ni respeta borradores, y calla con el generado', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  assert.strictEqual(A.revisarGitlab('stages: [gates]\ngates:\n  script: [x]\n').length, 2);
+  const dir = repo('ci-ahorro-ok', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], dir);
+  assert.deepStrictEqual(A.avisos(dir), []);
+  const gh = repo('ci-ahorro-gh', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gh);
+  assert.deepStrictEqual(A.avisos(gh), [], 'el workflow generado de GitHub ya cumple');
+  assert.strictEqual(A.revisarGithub('ci.yml', 'on:\n  pull_request:\njobs: {}\n').length, 2);
+  assert.deepStrictEqual(A.revisarGithub('l.yml', 'on:\n  pull_request_target:\n'), [], 'solo cuenta pull_request');
+});

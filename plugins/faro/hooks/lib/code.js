@@ -565,6 +565,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
       '- Los criterios de aceptacion de la spec se demuestran con validaciones E2E de la app afectada, no solo unitarias: la evidencia de NEGOCIO es la que cierra el cambio (la revisa revisor-code).',
       '- ANTES de implementar algo no trivial: consulta las MEJORES PRACTICAS VIGENTES del stack (WebSearch/docs oficiales/skills), no memoria pre-entrenada — el tooling cambia rapido y la solucion debe ser la actual.',
       '- CODIGO MUERTO: al cerrar un cambio, revisa exports/funciones/deps sin uso (knip en el workspace, ts-prune/depcheck por app) y eliminalos en el mismo cambio — no se acumulan.',
+      '- TESTS CON BASE DE DATOS: el esquema se crea UNA vez por ejecucion (setup global que aplica migraciones y seed) y cada test parte de una copia barata de esa base: CREATE DATABASE ... TEMPLATE en Postgres, transaccion con rollback, o copia del fichero en SQLite. NUNCA reaplicar init/migraciones en cada test o fichero: es lo que mas tiempo de pipeline gasta. Una sola instancia de base por job de CI.',
     ];
   };
   const testDisciplineLines = () => {
@@ -576,6 +577,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
       '- Los criterios de aceptacion de la spec se demuestran con validaciones E2E (test/e2e/), no solo unitarias: la evidencia de NEGOCIO es la que cierra el cambio (la revisa revisor-code).',
       '- ANTES de implementar algo no trivial: consulta las MEJORES PRACTICAS VIGENTES del stack (WebSearch/docs oficiales/skills), no memoria pre-entrenada — el tooling cambia rapido y la solucion debe ser la actual.',
       '- CODIGO MUERTO: al cerrar un cambio, revisa exports/funciones/deps sin uso (knip/ts-prune/depcheck en JS-TS, vulture en Python, o el linter del stack) y eliminalos en el mismo cambio — no se acumulan.',
+      '- TESTS CON BASE DE DATOS: el esquema se crea UNA vez por ejecucion (setup global que aplica migraciones y seed) y cada test parte de una copia barata de esa base: CREATE DATABASE ... TEMPLATE en Postgres, transaccion con rollback, o copia del fichero en SQLite. NUNCA reaplicar init/migraciones en cada test o fichero: es lo que mas tiempo de pipeline gasta. Una sola instancia de base por job de CI.',
     ];
   };
 

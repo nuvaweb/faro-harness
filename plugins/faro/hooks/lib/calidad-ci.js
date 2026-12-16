@@ -27,6 +27,7 @@ function jobGithub(checkout) {
     '  calidad:',
     "    if: github.event_name == 'pull_request' && !github.event.pull_request.draft",
     '    runs-on: ubuntu-latest',
+    '    timeout-minutes: 30',
     '    steps:',
     `      - uses: ${checkout}`,
     '        with:',
@@ -60,7 +61,10 @@ function jobGitlab() {
     '    - git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"',
     `    - ${pipInstall()}`,
     `    - python ${SCRIPT_CI} --ci --base "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"`,
+    // en borrador, manual como los gates (lib/ci-ahorro.js): sin saltarlo, para no fusionar sin medir
     '  rules:',
+    '    - if: $CI_MERGE_REQUEST_DRAFT == "true"',
+    '      when: manual',
     '    - if: $CI_PIPELINE_SOURCE == "merge_request_event"',
   ];
 }
