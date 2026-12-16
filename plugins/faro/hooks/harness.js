@@ -3670,7 +3670,7 @@ function gitlabCiYaml(plan, gates, iac) {
   const filtro = plan.filtroCambios
     ? [`'export ${plan.filtroCambios}=""; if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"; export ${plan.filtroCambios}="--filter=...[origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME]"; fi'`]
     : [];
-  const script = [ymlComillas(ciAhorro().soloDocsGitlab()), ...(plan.install ? [plan.install] : []), ...filtro, ...gates.map((g) => g.run)];
+  const script = [ymlComillas(ciAhorro().soloDocsGitlab()), ...(plan.install ? [plan.install] : []), ...filtro, ...gates.map((g) => (plan.mode !== 'monorepo' && ciAhorro().enfocarTests(ROOT, g, 'gitlab')) ? ymlComillas(ciAhorro().enfocarTests(ROOT, g, 'gitlab')) : g.run)];
   // Gestor que no trae la imagen (pnpm, #143): before_script lo habilita y cache guarda su store.
   const before = plan.runtime.gitlabBefore || [];
   const variables = [
@@ -3794,7 +3794,10 @@ function githubCiYaml(plan, gates, iac) {
     for (const [k, v] of Object.entries(setup.with)) lines.push(`          ${k}: ${ymlValor(v)}`);
   }
   if (plan.install) lines.push(`      - run: ${plan.install}`);
-  for (const g of gates) lines.push(`      - run: ${g.run}`);
+  for (const g of gates) {
+    const enfocado = plan.mode !== 'monorepo' && ciAhorro().enfocarTests(ROOT, g, 'github');
+    lines.push(`      - run: ${enfocado ? ymlComillas(enfocado) : g.run}`);
+  }
   for (let i = lines.length - 1; i >= inicioPasos; i--) if (/^      - (uses|run): /.test(lines[i])) lines.splice(i + 1, 0, `        if: ${ciAhorro().SI_HAY_CODIGO_GH}`);
   if (iac) {
     // Job aparte, sin filtros paths (un check obligatorio omitido bloquea el auto-merge) y sin credenciales.

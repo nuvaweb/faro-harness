@@ -196,7 +196,7 @@ test('ci: un cambio solo de documentación sale en verde sin instalar (GitLab y 
   const y2 = fs.readFileSync(path.join(gh, '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(y2, /fetch-depth: 2/);
   assert.match(y2, /FARO_SOLO_DOCS=1/);
-  assert.match(y2, /- run: npm run test\n        if: env.FARO_SOLO_DOCS != '1'/, y2);
+  assert.match(y2, /- run: .*npm run test(?: -- --changed "\$FARO_BASE"; else npm run test; fi')?\n        if: env.FARO_SOLO_DOCS != '1'/, y2);
   assert.match(y2, /^permissions:\n  contents: read$/m);
   assert.strictEqual((y2.match(/timeout-minutes: 30/g) || []).length, 2, 'gates y calidad');
   assert.ok(!/paths-ignore|paths:/.test(y2), 'filtros de rutas dejan checks obligatorios pendientes');
@@ -264,4 +264,30 @@ test('ci-ahorro: validate avisa de los ficheros de test que migran desde cero y 
   assert.ok(!av.includes('c.test.ts'), 'el que usa la plantilla no cuenta');
   const uno = repo('tests-db-uno', 'git@gitlab.com:g/r.git', (d) => { fs.mkdirSync(path.join(d, 'test')); fs.writeFileSync(path.join(d, 'test', 'migraciones.test.ts'), migra); });
   assert.ok(!/montan la base/.test(A.avisos(uno).join('\n')), 'un solo fichero (el test de las propias migraciones) no es patrón');
+});
+
+test('ci-ahorro: en el MR solo los tests afectados (vitest/jest); con un cambio global o en main, la suite completa', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const dir = repo('tests-enfocados', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'vitest run' } })));
+  const g = { name: 'test', run: 'npm run test' };
+  const gl = A.enfocarTests(dir, g, 'gitlab');
+  assert.match(gl, /npm run test -- --changed "\$CI_MERGE_REQUEST_DIFF_BASE_SHA"; else npm run test; fi$/);
+  assert.match(A.enfocarTests(dir, g, 'github'), /--changed "\$FARO_BASE"/);
+  assert.equal(A.enfocarTests(dir, { name: 'lint', run: 'npm run lint' }, 'gitlab'), null, 'solo el gate de tests');
+  // Lo global fuerza la suite completa.
+  const re = new RegExp(A.GLOBAL_TESTS);
+  for (const f of ['package.json', 'pnpm-lock.yaml', 'vitest.config.ts', 'apps/api/tsconfig.json', 'prisma/schema.prisma', 'db/migrations/001.sql', 'test/setup.ts', 'test/helpers/db.ts', '.gitlab-ci.yml', '.github/workflows/ci.yml']) assert.ok(re.test(f), `global: ${f}`);
+  for (const f of ['src/usuarios.ts', 'test/usuarios.test.ts', 'README.md']) assert.ok(!re.test(f), `no global: ${f}`);
+  // El script real: rama enfocada con un cambio normal, completa con uno global, completa en main (sin base).
+  const sh = (base, cambios) => {
+    const r = spawnSync('sh', ['-c', `git() { [ "$1" = diff ] && printf '%s\\n' ${cambios}; return 0; }; npm() { echo "RUN $*"; }; ${gl}`], { encoding: 'utf8', env: { ...process.env, CI_MERGE_REQUEST_DIFF_BASE_SHA: base } });
+    return r.stdout;
+  };
+  assert.match(sh('abc', 'src/a.ts'), /RUN run test -- --changed abc/);
+  assert.match(sh('abc', 'pnpm-lock.yaml'), /RUN run test\n?$/);
+  assert.match(sh('', 'src/a.ts'), /RUN run test\n?$/);
+  const jest = repo('tests-jest', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'jest' } })));
+  assert.match(A.enfocarTests(jest, g, 'gitlab'), /--changedSince="\$CI_MERGE_REQUEST_DIFF_BASE_SHA"/);
+  const otro = repo('tests-otro', 'git@gitlab.com:g/r.git', (d) => fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } })));
+  assert.equal(A.enfocarTests(otro, g, 'gitlab'), null, 'sin runner conocido: suite completa siempre');
 });

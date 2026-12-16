@@ -8,6 +8,10 @@
   en el CI y deja `.faro/db-plantilla.mjs`, que migra una sola vez por huella de las migraciones y
   reutiliza la plantilla (copia en SQLite, `CREATE DATABASE … TEMPLATE` en Postgres). Si cambia una
   migración, la plantilla se regenera sola.
+- CI generado (un solo paquete, Vitest o Jest): en el MR corren solo los tests afectados por el diff
+  (`--changed` / `--changedSince` contra la base del MR). Si el diff toca algo global (lockfile,
+  `package.json`, config de tests o TS, migraciones, setup/helpers de test, el propio CI) corre la suite
+  completa; en main y en la cola de fusión, siempre completa.
 - `validate` avisa `[ci]` cuando 2 o más ficheros de test montan la base aplicando todas las migraciones
   en vez de copiar una plantilla (`migrate(`, `prisma migrate`, `drizzle-kit`, `alembic upgrade`…).
 - **El CI generado (`harness.js ci`) gasta muchos menos minutos, en GitLab y en GitHub:**

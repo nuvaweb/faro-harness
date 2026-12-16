@@ -29,8 +29,27 @@ const ES_CODIGO_AWK = "awk '/^faro\\//||!(/\\.md$/||/^docs\\//){f=1} END{exit !f
 const MSG_DOCS = 'Solo documentacion (*.md, docs/): gates omitidos.';
 const soloDocsGitlab = () => `if [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ] && F=$(git diff --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA" HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo "${MSG_DOCS}"; exit 0; fi`;
 // GitHub: en pull_request el checkout es el commit de fusion, y HEAD^1 la punta de la rama destino.
-const soloDocsGithub = () => `if F=$(git diff --name-only HEAD^1 HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo FARO_SOLO_DOCS=1 >> "$GITHUB_ENV"; echo "${MSG_DOCS}"; fi`;
+const soloDocsGithub = () => `echo "FARO_BASE=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"; if F=$(git diff --name-only HEAD^1 HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo FARO_SOLO_DOCS=1 >> "$GITHUB_ENV"; echo "${MSG_DOCS}"; fi`;
 const SI_HAY_CODIGO_GH = "env.FARO_SOLO_DOCS != '1'";
+
+// --- En el MR, solo los tests afectados; en main, la suite completa --------------------------------
+// El MR es donde mas pipelines se lanzan. Vitest (--changed) y Jest (--changedSince) calculan que tests
+// dependen de los ficheros del diff. El filtro no ve dependencias indirectas: si el diff toca algo global
+// (lockfile, package.json, config de tests o TS, migraciones, setup/helpers de test, el propio CI) se corre
+// todo. Lo que se escape lo atrapa el pipeline de main, que siempre corre la suite completa.
+const GLOBAL_TESTS = '(^|/)(package\\.json|package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock|bun\\.lockb?|tsconfig[^/]*\\.json|(vitest|vite|jest)\\.config\\.[^/]+|\\.gitlab-ci\\.yml)$|^\\.github/|(^|/)(migrations|prisma|drizzle)/|(^|/)(tests?|__tests__)/(setup|helpers?|fixtures|support)';
+const BASE_MR = { gitlab: '$CI_MERGE_REQUEST_DIFF_BASE_SHA', github: '$FARO_BASE' };
+
+// enfocarTests(root, gate, forge) -> el comando del gate de tests, enfocado en el MR; null si no aplica.
+function enfocarTests(root, gate, forge) {
+  if (!gate || gate.name !== 'test') return null;
+  let script;
+  try { script = (JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts || {}).test || ''; } catch { return null; }
+  const b = BASE_MR[forge];
+  const flag = /\bvitest\b/.test(script) ? `--changed "${b}"` : /\bjest\b/.test(script) ? `--changedSince="${b}"` : null;
+  if (!flag || !b) return null;
+  return `if [ -n "${b}" ] && git cat-file -e "${b}^{commit}" 2>/dev/null && ! git diff --name-only "${b}" HEAD | grep -qE '${GLOBAL_TESTS}'; then echo "Tests afectados por el MR (la suite completa corre en main)."; ${gate.run} -- ${flag}; else ${gate.run}; fi`;
+}
 
 // La caché de Turborepo/Nx de la rama principal no les llega a los MR mientras GitLab separe la de las
 // ramas protegidas (lo hace por defecto). Compartirla es un compromiso de seguridad: un MR podría
@@ -183,4 +202,4 @@ export async function plantilla(ext, crear) {
 }
 `;
 
-module.exports = { SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
+module.exports = { enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
