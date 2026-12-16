@@ -4003,6 +4003,7 @@ async function cmdPrCrear(m) {
       process.exit(1);
     }
   }
+  await sincronizarEstadoEnRama(m);
   // UNA RAMA -> UN PR -> UNA ISSUE: ni segunda peticion para la misma rama ni una que cierre varias.
   {
     let prAbierto = null;
@@ -4135,6 +4136,7 @@ async function cmdPrListo(m) {
       }
     }
   }
+  await sincronizarEstadoEnRama(m);
   if (a.includes('--sin-validar')) console.log('⚠ --sin-validar: se salta la validacion local. El CI lo comprobara, pero un fallo ahora cuesta un pipeline.');
   else {
     console.log('Validacion local antes de lanzar el CI (validate --gates --completo: todos los tests de lo afectado)...');
@@ -4194,10 +4196,7 @@ async function cmdTerminar() {
       if (v.status !== 0) { console.log('\nCANCELADO: la validacion falla. Arreglalo y reintenta; no he abierto ninguna peticion.'); return; }
     }
     if (p.tipo === 'pr') {
-      // FARO 3.0: sin consolidar ni publicar, el cierre de tareas se reconcilia AQUI, en la rama de trabajo:
-      // cierra lo ya integrado en la forja que se quedo abierto y marca sus [x] con commit propio, que entra
-      // en main con este mismo PR. Lo nuevo lo cierra la forja con el 'Closes #N' del PR al integrarse.
-      try { await reconciliarTareas(gh, { cerrar: true, marcar: true }); } catch { /* sin red: el PR sigue */ }
+      // ESTADO.md y el cierre de lo ya integrado los sincroniza 'pr crear' (sincronizarEstadoEnRama, #115).
       const titulo = FLUJO.tituloConventional(rama, p.titulo);
       const r = require('child_process').spawnSync(process.execPath, [__filename, 'pr', 'crear', '--base', RAMA_PRINCIPAL, '--titulo', titulo, '--listo'], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
       if (r.status !== 0) { console.log('\nNo pude abrir la peticion (ver arriba). El trabajo esta commiteado y validado.'); return; }
@@ -4518,9 +4517,9 @@ async function cmdCerrarFase() {
 // desde sitios que no escriben en stdout — el vigilante en background señala por stderr.
 // ---------- CIERRE DETERMINISTA de tareas (#71) ----------
 // UNA regla (lib/tarea.js) decide si una tarea esta hecha a partir de hechos de la forja (PR que la
-// referencia fusionado en develop/main). Aqui solo se RECOGE y se EJECUTA segun el modo:
-//   cerrar  -> cierra por API las hechas, con el comentario estandar (consolidar, publicar)
-//   marcar  -> [x] en ESTADO.md de las lineas '#N' cerradas, con commit propio en develop (la forja manda)
+// referencia fusionado en la rama principal). Aqui solo se RECOGE y se EJECUTA segun el modo:
+//   cerrar  -> cierra por API las hechas, con el comentario estandar
+//   marcar  -> ESTADO.md generado desde la forja, con commit propio en la rama de trabajo (la forja manda)
 // Siempre deja el resumen en CACHE: la sesion y validate son sincronos y sin red, y leen de ahi.
 // Sin forja o sin red: lo dice y no concluye nada ("no pude mirar" no es "no hay nada").
 function rutaCacheTareas() { return rutaObservado().replace(/observado-/, 'tareas-'); }
@@ -4539,6 +4538,14 @@ function avisosTareasDeCache() {
   if ((c.bandeja || []).length) out.push(`${c.bandeja.length} en la BANDEJA DE ENTRADA sin triar (sin hito o 'reporte'): ${c.bandeja.slice(0, 8).map((n) => `#${n}`).join(', ')}${c.bandeja.length > 8 ? '…' : ''} — /faro:triaje (lista: harness.js triaje --bandeja).`);
   if ((c.sinEvidencia || []).length) out.push(`${c.sinEvidencia.length} tarea(s) cerradas SIN evidencia (ningun PR integrado las referencia): ${c.sinEvidencia.map((n) => `#${n}`).join(', ')} — confirma que se hicieron, o reabrelas.`);
   return out;
+}
+
+// ESTADO.md AL DIA EN CADA PR (#115): la vista se genera desde la forja (lib/estado-forja.js, misma
+// entrada -> misma salida) en 'pr crear' y en 'pr listo' (antes de validar), con commit propio en la rama
+// de trabajo: entra en la principal con el mismo PR. 'terminar' pasa por 'pr crear'. Idempotente: sin
+// cambios no hay commit. Sin red no toca nada y la peticion sigue.
+async function sincronizarEstadoEnRama(gh) {
+  try { await reconciliarTareas(gh, { cerrar: true, marcar: true }); } catch { /* sin red: la peticion sigue */ }
 }
 
 async function reconciliarTareas(gh, { cerrar = false, marcar = false, version = null, silencioso = false } = {}) {
@@ -4615,7 +4622,8 @@ function escribirEstadoForja(est, log, { commit = true } = {}) {
   fs.renameSync(tmp, est.ruta);
   if (!commit) { log(`  ✅ ${ESTADO_FILE} sincronizado con la forja: ${ids}.`); return true; }
   gitWrite('add', ESTADO_FILE);
-  const c = gitWrite('commit', '-m', `chore(estado): sincronizado con la forja (${ids.length > 120 ? `${est.cambios.length} tareas` : ids})`);
+  // Solo ESTADO.md ('-- <fichero>'): desde 'pr crear' puede haber otras cosas preparadas que no son de este commit.
+  const c = gitWrite('commit', '-m', `chore(estado): sincronizado con la forja (${ids.length > 120 ? `${est.cambios.length} tareas` : ids})`, '--', ESTADO_FILE);
   if (c.ok) log(`  ✅ ${ESTADO_FILE} sincronizado con la forja en '${cur}' (entra con su PR): ${ids}.`);
   return c.ok;
 }

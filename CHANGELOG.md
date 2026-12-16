@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## 3.17.1 — 2026-12-16
+
+### Corregido
+
+- **`ESTADO.md` al día en cada PR** (#115). La vista se genera desde la forja (determinista: misma entrada, misma salida)
+  en `pr crear` y en `pr listo` (antes de validar), con commit propio en la rama de trabajo que entra con el mismo PR. Antes
+  solo pasaba en `terminar`, así que con el flujo borrador + `pr listo` el estado se quedaba desfasado. El commit lleva solo
+  `ESTADO.md` aunque haya otras cosas preparadas.
+
 ## 3.17.0 — 2026-12-16
 
 ### Añadido

@@ -121,3 +121,19 @@ test('harness: pr crear no activa auto-merge en borrador; pr listo valida antes;
   assert.match(term, /'pr', 'crear', '--base', RAMA_PRINCIPAL, '--titulo', titulo, '--listo'/);
   assert.match(src, /cmd === 'pr' && process\.argv\[3\] === 'listo'/);
 });
+
+test('ESTADO.md al dia en cada PR (#115): pr crear y pr listo lo sincronizan con la forja; terminar pasa por pr crear', () => {
+  const src = fs.readFileSync(path.join(HOOKS, 'harness.js'), 'utf8');
+  const crear = src.slice(src.indexOf('async function cmdPrCrear'), src.indexOf('async function cmdPrListo'));
+  const iSinc = crear.indexOf('await sincronizarEstadoEnRama(m)'); const iPub = crear.indexOf('publicarRamaSiHaceFalta');
+  assert.ok(iSinc > 0 && iSinc < iPub, 'pr crear: sincroniza antes de subir');
+  const listo = src.slice(src.indexOf('async function cmdPrListo'), src.indexOf('async function cmdTerminar'));
+  const iS = listo.indexOf('await sincronizarEstadoEnRama(m)'); const iDet = listo.indexOf('HEAD..origin/'); const iVal = listo.indexOf("'validate', '--gates'");
+  assert.ok(iDet > 0 && iDet < iS && iS < iVal, 'pr listo: tras comprobar el desfase y antes de validar');
+  const sinc = src.slice(src.indexOf('async function sincronizarEstadoEnRama'));
+  assert.match(sinc.slice(0, 300), /reconciliarTareas\(gh, \{ cerrar: true, marcar: true \}\)/);
+  const term = src.slice(src.indexOf('async function cmdTerminar'), src.indexOf('async function cmdTerminar') + 6000);
+  assert.ok(!term.includes('reconciliarTareas('), 'terminar no lo repite: lo hace pr crear');
+  // El commit de ESTADO.md lleva solo ESTADO.md, aunque haya otras cosas preparadas.
+  assert.match(src, /chore\(estado\): sincronizado con la forja[^\n]*'--', ESTADO_FILE\)/);
+});
