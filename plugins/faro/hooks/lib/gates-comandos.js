@@ -36,23 +36,33 @@ function ejecutarBin(pm, bin, args) {
   if (pm === 'yarn') return { cmd: 'yarn', args: ['run', bin, ...args] };
   return null;
 }
+// #107: base (sha completo de git) contra la que se eligen los tests relacionados con el cambio.
+const RE_SHA = /^[0-9a-f]{40}$/;
+// El script ya decide que tests corren (relacionados, cambiados o una lista): no se le añade nada.
+const YA_ELIGE_VITEST = /^(--changed|related$|--related)/;
+const YA_ELIGE_JEST = /^(--changedSince|--onlyChanged|-o$|--findRelatedTests|--lastCommit|--onlyFailures|-f$)/;
 const pase = (nombre) => ({ cmd: null, args: null, env: nombre === 'test' ? { CI: 'true' } : {}, nota: '', reconocido: null });
 
-function vitest(pm, rest, maxWorkers) {
+function vitest(pm, rest, maxWorkers, relacionados) {
   const sin = rest.filter((t) => !WATCH_VITEST.has(t));
   const conRun = sin.includes('run') || sin.includes('--run') ? sin : ['run', ...sin];
   const args = [...conRun];
   if (!args.some((t) => /^--pool(=|$)/.test(t))) args.push('--pool=forks');
   if (!args.some((t) => /^--(maxWorkers|max-workers|poolOptions|no-file-parallelism|fileParallelism)/.test(t))) args.push(`--maxWorkers=${maxWorkers}`);
+  // #107: solo los tests relacionados con el cambio; vitest corre primero los que fallaron la vez anterior.
+  const rel = relacionados && !rest.some((t) => YA_ELIGE_VITEST.test(t)) ? relacionados : null;
+  if (rel) args.push('--changed', rel, ...(args.some((t) => /^--bail(=|$)/.test(t)) ? [] : ['--bail=1']), ...(args.some((t) => /^--passWithNoTests(=|$)/.test(t)) ? [] : ['--passWithNoTests']));
   const r = ejecutarBin(pm, 'vitest', args);
-  return r && { ...r, nota: `vitest en modo run, pool de forks, máx. ${maxWorkers} workers` };
+  return r && { ...r, relacionados: rel, nota: `vitest en modo run, pool de forks, máx. ${maxWorkers} workers${rel ? ' · solo los tests relacionados con el cambio, los fallidos primero y parando al primer rojo' : ''}` };
 }
-function jest(pm, rest, maxWorkers) {
+function jest(pm, rest, maxWorkers, relacionados) {
   const args = rest.filter((t) => !WATCH_JEST.has(t));
   if (!args.includes('--ci')) args.push('--ci');
   if (!args.some((t) => /^(--maxWorkers|--max-workers|-w$|--runInBand|-i$)/.test(t))) args.push(`--maxWorkers=${maxWorkers}`);
+  const rel = relacionados && !rest.some((t) => YA_ELIGE_JEST.test(t)) ? relacionados : null;
+  if (rel) args.push(`--changedSince=${rel}`, ...(args.some((t) => /^(--bail|-b)(=|$)/.test(t)) ? [] : ['--bail']), ...(args.some((t) => /^--passWithNoTests(=|$)/.test(t)) ? [] : ['--passWithNoTests']));
   const r = ejecutarBin(pm, 'jest', args);
-  return r && { ...r, nota: `jest en modo ci, máx. ${maxWorkers} workers` };
+  return r && { ...r, relacionados: rel, nota: `jest en modo ci, máx. ${maxWorkers} workers${rel ? ' · solo los tests relacionados con el cambio, los fallidos primero y parando al primer rojo' : ''}` };
 }
 function tsc(rest, cwd, env) {
   const args = [];
@@ -91,19 +101,20 @@ function comandoGate(op) {
   if (!t) return porDefecto;
   let r = null; let reconocido = null;
   if (nombre === 'test' || /^test[:.]/.test(nombre)) {
-    if (t[0] === 'vitest') { r = vitest(pm, t.slice(1), maxWorkers); reconocido = 'vitest'; }
-    else if (t[0] === 'jest') { r = jest(pm, t.slice(1), maxWorkers); reconocido = 'jest'; }
+    const rel = RE_SHA.test(String(op.relacionados || '')) ? op.relacionados : null;
+    if (t[0] === 'vitest') { r = vitest(pm, t.slice(1), maxWorkers, rel); reconocido = 'vitest'; }
+    else if (t[0] === 'jest') { r = jest(pm, t.slice(1), maxWorkers, rel); reconocido = 'jest'; }
   } else if (t[0] === 'tsc' && (nombre === 'typecheck' || /^type-?check|^check-types|^tsc/.test(nombre))) {
     r = tsc(t.slice(1), op.cwd, env); reconocido = 'tsc';
   }
   if (!r) return porDefecto;
-  return { cmd: r.cmd, args: r.args, env: nombre.startsWith('test') ? { CI: 'true' } : {}, nota: r.nota, reconocido };
+  return { cmd: r.cmd, args: r.args, env: nombre.startsWith('test') ? { CI: 'true' } : {}, nota: r.nota, reconocido, ...(r.relacionados ? { relacionados: r.relacionados } : {}) };
 }
 
 /** Forma "estable" del gate para la clave de cache: no depende de rutas de la maquina (tsbuildinfo, tsc.js). */
 function formaEstable(op, cmd) {
   const t = tokens(op.script);
-  return [cmd.reconocido || 'script', op.pm, String(op.nombre), t ? t.join(' ') : String(op.script == null ? '' : op.script).slice(0, 300), ...(cmd.reconocido ? [`mw=${op.maxWorkers || 2}`] : [])];
+  return [cmd.reconocido || 'script', op.pm, String(op.nombre), t ? t.join(' ') : String(op.script == null ? '' : op.script).slice(0, 300), ...(cmd.reconocido ? [`mw=${op.maxWorkers || 2}`] : []), ...(cmd.relacionados ? [`rel=${cmd.relacionados}`] : [])];
 }
 
 module.exports = { comandoGate, formaEstable, tokens };

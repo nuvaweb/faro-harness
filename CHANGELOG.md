@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## 3.16.0 — 2026-12-16
+
+### Añadido
+
+- **Tests locales: solo los relacionados con el cambio y los que fallaron primero** (#107). `validate --gates` lanza Vitest con
+  `--changed <base> --bail=1 --passWithNoTests` y Jest con `--changedSince=<base> --bail --passWithNoTests`: corren solo los tests
+  que dependen de lo cambiado desde que la rama salió de la principal, empiezan por los que fallaron la vez anterior y paran al
+  primer rojo. Tras un arreglo no se repite todo desde cero. `pr listo` valida con el nuevo `--completo` (todos los tests de lo
+  afectado), igual que `--todas` y `--app`. La caché de gates separa el verde «solo relacionados» del completo. No repite `--bail` ni `--passWithNoTests` si el script ya los trae (Vitest aborta con opciones duplicadas). Un script que no
+  sea Vitest o Jest reconocible se lanza como siempre.
+
 ## 3.15.1 — 2026-12-16
 
 ### Seguridad

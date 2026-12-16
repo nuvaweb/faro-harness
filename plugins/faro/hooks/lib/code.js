@@ -240,6 +240,18 @@ module.exports = function codeModule(ROOT, ctx = {}) {
   // por usuario, memoria minima, timeout, arbol de procesos cerrado, sin shell), con cache de verdes por hash del arbol.
   let sinCache = false;
   let bateriaCompleta = false;                // --todas (publicar/consolidar): se verifica de verdad, sin reutilizar verdes
+  let usoRelacionados = null;                 // base usada en esta ejecucion (para avisar)
+  let soloRelacionados = false;               // #107: en local (validate --gates) solo los tests relacionados con el cambio
+  let _baseRel;
+  const avisoRelacionados = (b) => `Tests: solo los relacionados con el cambio desde ${b.slice(0, 8)}, los que fallaron primero y parando al primer rojo. \`pr listo\` corre todos los de lo afectado (o: validate --gates --completo).\n`;
+  // Commit desde el que la rama se separo de la principal: los tests relacionados se eligen contra el.
+  const baseRelacionados = () => {
+    if (!soloRelacionados) return null;
+    if (_baseRel !== undefined) return _baseRel;
+    const b = ramaBase();
+    const mb = b ? gitOut(['merge-base', b, 'HEAD']) : null;
+    return (_baseRel = mb && /^[0-9a-f]{40}$/.test(mb) ? mb : null);
+  };
   const buildFresco = new Set();              // apps cuyo `build` acaba de pasar EN ESTA ejecucion: el simulacro no lo repite
   let _instantanea;                           // una sola lectura de git por ejecucion de gates (no una por gate)
   const instantaneaRepo = () => (_instantanea !== undefined ? _instantanea : (_instantanea = CG.instantanea(ROOT)));                       // --sin-cache: no se lee la cache (el verde nuevo si se guarda)
@@ -280,7 +292,8 @@ module.exports = function codeModule(ROOT, ctx = {}) {
   // Un gate de package.json (typecheck|lint|test|build) de la app 'appId' en 'cwd'.
   const gateNode = (nombre, script, o) => {
     const pm = pkgManager();
-    const c = CMD.comandoGate({ pm, nombre, script, cwd: o.cwd, env: process.env, maxWorkers: 2 });
+    const c = CMD.comandoGate({ pm, nombre, script, cwd: o.cwd, env: process.env, maxWorkers: 2, relacionados: baseRelacionados() });
+    if (c && c.relacionados) usoRelacionados = c.relacionados;
     if (!c) return { status: 'skip', out: `script no válido: ${nombre}` };
     const r = correrPesado({
       gate: nombre, etiqueta: `${o.appId === '.' ? '' : `${o.appId}·`}${nombre}`, appId: o.appId, cwd: o.cwd, rutas: o.rutas, pm,
@@ -456,6 +469,9 @@ module.exports = function codeModule(ROOT, ctx = {}) {
   const runGates = (op = {}) => {
     sinCache = Boolean(op.sinCache);
     bateriaCompleta = Boolean(op.todas);
+    // #107: pr listo (--completo), --todas y --app corren el conjunto completo, sin atajos.
+    soloRelacionados = !(op.completo || op.todas || (op.apps && op.apps.length));
+    _baseRel = undefined; usoRelacionados = null;
     _instantanea = undefined; _ficherosCambio = undefined; buildFresco.clear();
     const results = [];
     const m = mode();
@@ -588,6 +604,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
     if (mode() === 'none') { process.stdout.write('Sin código aquí (repo documental): no hay gates que ejecutar.\n'); return; }
     const results = runGates(op);
     if (results.alcance) process.stdout.write(`Apps: ${results.alcance.resumen}\n`);
+    if (usoRelacionados) process.stdout.write(avisoRelacionados(usoRelacionados));
     if (!results.length && results.alcance) { process.stdout.write('Nada que ejecutar. Para forzar: harness.js gates --todas  o  --app <id>.\n'); return; }
     if (!results.length) { process.stdout.write('Sin gates que correr. Declara los TUYOS: scripts en package.json (typecheck/test/lint/build) o `git config faro.gates "<comando>"` (cualquier stack). El harness no impone herramientas — confia en tu CI.\n'); return; }
     let fail = 0;
@@ -930,5 +947,5 @@ module.exports = function codeModule(ROOT, ctx = {}) {
     return { mode: 'none', runtime: { lang: null, gitlabImage: null, ghSetup: null }, install: null, gates: [] };
   };
 
-  return { mode, hasCode, infraLines, gateReadinessLines, skillRoutingLines, testDisciplineLines, cmdGates, cmdInfra, cmdDeps, depsLines, gateResults: runGates, alcanceApps, isDeployCmd, deployNote, validationIssues, ciPlan, simulacroDespliegue };
+  return { mode, hasCode, infraLines, gateReadinessLines, skillRoutingLines, testDisciplineLines, cmdGates, cmdInfra, cmdDeps, depsLines, gateResults: (op) => { const r = runGates(op); if (usoRelacionados) r.relacionados = usoRelacionados; return r; }, alcanceApps, isDeployCmd, deployNote, validationIssues, ciPlan, simulacroDespliegue };
 };

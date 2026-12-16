@@ -14,7 +14,7 @@
 //                     INICIATIVA.md, revalida el faseo completo.
 //   stop-check     -> Stop: recuerda commitear documentacion pendiente (no bloquea).
 //   validate       -> CLI/CI: todas las validaciones; exit code != 0 si hay errores (gate de merge).
-//                     Los gates de codigo solo con --gates (afectadas) | --todas | --app <id> (#167).
+//                     Los gates de codigo solo con --gates (afectadas; tests solo los relacionados, #107) | --completo (todos los tests de lo afectado: pr listo) | --todas | --app <id> (#167).
 //   stats          -> CLI: estadisticas de conocimiento por usuario git (commits por area,
 //                     aprobaciones de specs, tareas por owner) + referente probable.
 //   status-line    -> statusLine de Claude Code: linea permanente con iniciativa, fase, rama y riesgos.
@@ -2763,6 +2763,7 @@ function cmdValidate() {
     if (!_pidenGates) notaGates = 'Gates: no ejecutados (validate no los corre por defecto). Pídelos con `validate --gates` (apps afectadas), `--todas` o `--app <id>`; el CI corre la batería completa en cada PR.\n';
     const _gr = _pidenGates ? _cm.gateResults(_og) : [];
     if (_gr.alcance) notaGates = `Gates por app: ${_gr.alcance.resumen}\n`;
+    if (_gr.relacionados) notaGates += `Tests: solo los relacionados con el cambio desde ${_gr.relacionados.slice(0, 8)}, los fallidos primero y parando al primer rojo; \`pr listo\` corre todos los de lo afectado (validate --gates --completo).\n`;
     for (const [name, r] of _gr) {
       if (r.status === 'fail' && r.timeout) errs.push(`[gates] ${name}: ${r.out.replace(/^tiempo agotado/, 'TIEMPO AGOTADO')}`);
       else if (r.status === 'fail') errs.push(`[gates] ${name}: FALLA\n${r.out.split('\n').slice(-8).map((l) => '    ' + l).join('\n')}`);
@@ -2926,7 +2927,7 @@ function opcionesGates() {
   const apps = [];
   for (let i = 0; i < a.length; i++) if (a[i] === '--app' && a[i + 1]) apps.push(...a[++i].split(',').map((x) => x.trim()).filter(Boolean));
   // #182: --sin-cache ignora los verdes guardados; --simulacro fuerza `wrangler deploy --dry-run` (por defecto solo al publicar o si el cambio afecta al despliegue).
-  return { todas: a.includes('--todas'), gates: a.includes('--gates'), apps, sinCache: a.includes('--sin-cache') || process.env.FARO_SIN_CACHE === '1', simulacro: a.includes('--simulacro') };
+  return { todas: a.includes('--todas'), gates: a.includes('--gates'), apps, sinCache: a.includes('--sin-cache') || process.env.FARO_SIN_CACHE === '1', simulacro: a.includes('--simulacro'), completo: a.includes('--completo') };
 }
 
 // Apps del monorepo con codigo propio (apps/<x>/src). [] en un repo simple. Memo: validate lo
@@ -4136,8 +4137,8 @@ async function cmdPrListo(m) {
   }
   if (a.includes('--sin-validar')) console.log('⚠ --sin-validar: se salta la validacion local. El CI lo comprobara, pero un fallo ahora cuesta un pipeline.');
   else {
-    console.log('Validacion local antes de lanzar el CI (validate --gates)...');
-    const v = require('child_process').spawnSync(process.execPath, [__filename, 'validate', '--gates'], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
+    console.log('Validacion local antes de lanzar el CI (validate --gates --completo: todos los tests de lo afectado)...');
+    const v = require('child_process').spawnSync(process.execPath, [__filename, 'validate', '--gates', '--completo'], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
     if (v.status !== 0) { console.log('No la marco lista: la validacion local falla. Arreglalo en local (gratis) y repite; en el CI costaria un pipeline.'); process.exit(1); }
   }
   const p = publicarRamaSiHaceFalta(head);
