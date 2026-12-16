@@ -261,6 +261,7 @@
           "plugins/faro/hooks/lib/despliegue-cloudflare.js",
           "plugins/faro/hooks/lib/despliegue-terraform.js",
           "plugins/faro/hooks/lib/generados.js",
+          "plugins/faro/hooks/lib/ci-ahorro.js",
           "plugins/faro/hooks/lib/contrato.js",
           "plugins/faro/hooks/lib/reconocer.js",
           "plugins/faro/hooks/lib/monorepo.js",
