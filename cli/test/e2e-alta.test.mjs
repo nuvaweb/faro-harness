@@ -69,7 +69,7 @@ for (const id of Object.keys(FORJAS)) {
     assert.equal(salida(r).includes(TOKEN), false, 'el token no sale por pantalla');
     assert.equal(enBare(e.bare, 'rev-parse', '--verify', 'main').length, 40);
     const enDevelop = enBare(e.bare, 'ls-tree', '-r', '--name-only', 'develop').split('\n');
-    for (const f of ['CLAUDE.md', '.gitignore', 'faro/config.json', '.claude/settings.json', 'faro/gestion/risks.md']) assert.ok(enDevelop.includes(f), `${f} en develop\n${enDevelop}`);
+    for (const f of ['CLAUDE.md', '.gitignore', 'faro/config.json', '.claude/settings.json', 'faro/governance/risks.md']) assert.ok(enDevelop.includes(f), `${f} en develop\n${enDevelop}`);
     const meta = JSON.parse(enBare(e.bare, 'show', 'develop:faro/config.json'));
     assert.equal(meta.naturaleza, 'documental');
     assert.equal('domain' in meta, false, 'el área/departamento ya no se escribe');

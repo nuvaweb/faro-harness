@@ -5,7 +5,7 @@ argument-hint: "[opcional: alcance o ruta a revisar]"
 
 Lanza el subagente **`revisor-code`** **en background** para auditar si el código actual (`src/` o el
 layout real del repo) sigue siendo fiel a su propio contrato: `ARCHITECTURE.md` (mapa de módulos, invariantes,
-estándares declarados), el funcional/`faro/ESTADO.md`, y las specs de cambios recientes que tocaron código.
+estándares declarados), el funcional/`faro/STATUS.md`, y las specs de cambios recientes que tocaron código.
 **Si el repo tiene `wrangler.toml`/`wrangler.jsonc`/`wrangler.json`** (Cloudflare Workers), lanza
 **también** `revisor-code-worker` (SOLID/Workers específico) — se complementan, nunca uno sustituye
 al otro. Los dos **en background y en la MISMA tanda** (una sola respuesta con ambas llamadas): son

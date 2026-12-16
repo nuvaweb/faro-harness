@@ -35,7 +35,7 @@ const RAMAS_NUMERACION = ['develop', 'main', 'origin/develop', 'origin/main'];
 const MAX_FICHEROS = 2000;
 const TOPE_FICHERO = 64 * 1024;
 
-const dirRel = (root) => `${paths(root).dir('gestion')}/aprendizajes`;
+const dirRel = (root) => paths(root).dir('aprendizajes');
 const dirAbs = (root) => path.join(root, dirRel(root));
 const norm = (r) => String(r || '').trim().split('\\').join('/').replace(/^\.\//, '');
 

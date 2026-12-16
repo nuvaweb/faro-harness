@@ -459,6 +459,8 @@ function publicarRamaSiHaceFalta(rama) {
 const RUTAS_GESTION = [
   /^gestion\//,
   /^faro\/gestion\//,      // #293: layout faro/
+  /^faro\/(?:specs|changes|tasks|decisions|governance|learnings|reports|presentations)\//,   // #42: layout 'en'
+  /^faro\/(?:STATUS\.md|summary\.json)$/i,
   /(^|\/)CHANGELOG\.md$/i,
   /^ESTADO\.md$/i,
   /^faro\/ESTADO\.md$/i,

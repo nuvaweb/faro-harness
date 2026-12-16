@@ -168,9 +168,20 @@ const SCRIPTS = PATHS.dir('scripts');     // utilidades del repo ('scripts')
 const REPORTING = PATHS.dir('reporting');            // 'gestion/reporting' (fuente unica: paths.js)
 const INFORMES = PATHS.dir('informes');              // 'gestion/reporting/informes'
 const PRESENTACIONES = PATHS.dir('presentaciones');  // 'gestion/reporting/presentaciones'
+// #42: subcarpetas de gestion, cada una por ruta(): en el layout 'en' viven en sitios distintos. Nunca `${SP}/x`.
+const DECISIONES = PATHS.dir('decisiones');                // gestion/decisions -> faro/decisions
+const BRAINSTORMING = PATHS.ruta('gestion/brainstorming');
+const RIESGOS = PATHS.ruta('gestion/risks.md');            // -> faro/governance/risks.md
+const REQUISITOS = PATHS.ruta('gestion/requisitos.md');    // -> faro/governance/requirements.md
+const COMPLIANCE = PATHS.ruta('gestion/compliance');
+const TAREAS_DIR = PATHS.dir('tareas');                    // gestion/tareas -> faro/tasks
+// Todo lo que en el layout antiguo colgaba de gestion/ (para recorrerlo entero), sin repetir lo que ya esta dentro de otra.
+const GESTION_DIRS = PATHS.GESTION_DIRS;
 // Configuracion del repo (#293): faro/config.json o, sin migrar, .faro.json. NO es ~/.faro.json (credenciales).
 const CONFIG_FILE = PATHS.CONFIG;
-const LAYOUT_LEGADO = 'FARO en la raíz (layout antiguo): pásalo a faro/ con `harness.js migrar-layout --dry-run` y, si el plan cuadra, `harness.js migrar-layout`.';
+const LAYOUT_LEGADO = PATHS.legado
+  ? 'FARO en la raíz (layout antiguo): pásalo a faro/ con `harness.js migrar-layout --dry-run` y, si el plan cuadra, `harness.js migrar-layout`.'
+  : 'faro/ con la estructura antigua (faro/gestion/…): pásala a la vigente (faro/specs, faro/tasks, faro/governance…) con `harness.js migrar-layout --dry-run` y, si el plan cuadra, `harness.js migrar-layout`.';
 
 // --- MODO PLUGIN --- El motor corre desde la cache del plugin de Claude Code (no desde ROOT/.claude).
 // 1) Reescritura de auto-referencias EN UN SOLO PUNTO: toda guia impresa 'node .claude/hooks/X.js'
@@ -367,18 +378,18 @@ const SPEC_BASE = PATHS.specBase;
 // vacias — el motor las materializa cuando hacen falta. Cubre el arbol completo (antes faltaban
 // notebooks/, scripts/ y las subcarpetas de borrador/, que solo aparecian si venias del template).
 const REF_DIRS = [
-  `${SP}/brainstorming`, `${SP}/decisions`, `${REPORTING}/informes`, `${REPORTING}/presentaciones`,
+  `${BRAINSTORMING}`, `${DECISIONES}`, `${INFORMES}`, `${PRESENTACIONES}`,
   `${SPEC_BASE}/specs`, `${SPEC_BASE}/changes/archive`, `${DOCS}/plantillas/html`, FLOWS, SRC, SCRATCH,
   `${SCRATCH}/data`, `${SCRATCH}/scripts`, `${SCRATCH}/tmp`, NOTEBOOKS, SCRIPTS,
 ];
 const CHANGES_DIR = `${SPEC_BASE}/changes`;
 const NAMING_RULES = [
-  [`/${SP}/brainstorming/`, /^\d{4}-\d{2}-\d{2}-[\w-]+\.md$/, `${SP}/brainstorming/AAAA-MM-DD-<tema>.md`],
-  [`/${SP}/decisions/`, /^\d{4}-\d{2}-\d{2}-[\w-]+\.md$/, `${SP}/decisions/AAAA-MM-DD-<decision>.md`],
-  [`/${REPORTING}/informes/`, /^\d{4}-\d{2}-\d{2}-(fase-\d+|semanal)-informe\.md$/, `${REPORTING}/informes/AAAA-MM-DD-fase-<N>-informe.md (o AAAA-MM-DD-semanal-informe.md)`],
+  [`/${BRAINSTORMING}/`, /^\d{4}-\d{2}-\d{2}-[\w-]+\.md$/, `${BRAINSTORMING}/AAAA-MM-DD-<tema>.md`],
+  [`/${DECISIONES}/`, /^\d{4}-\d{2}-\d{2}-[\w-]+\.md$/, `${DECISIONES}/AAAA-MM-DD-<decision>.md`],
+  [`/${INFORMES}/`, /^\d{4}-\d{2}-\d{2}-(fase-\d+|semanal)-informe\.md$/, `${INFORMES}/AAAA-MM-DD-fase-<N>-informe.md (o AAAA-MM-DD-semanal-informe.md)`],
 ];
 // Rutas consideradas "documentales" a efectos de recordatorio de commit (stop-check).
-const DOC_PATHS = new RegExp(`^(ESTADO\\.md|faro\\/ESTADO\\.md|README\\.md|CLAUDE\\.md|${SP}\\/|${DOCS}\\/|${FLOWS}\\/|${SRC}\\/|superpowers\\/|docs\\/|flow\\/|resources\\/)`);
+const DOC_PATHS = new RegExp(`^(ESTADO\\.md|faro\\/ESTADO\\.md|faro\\/STATUS\\.md|README\\.md|CLAUDE\\.md|${GESTION_DIRS.map((d) => `${d}\\/`).join('|')}|${DOCS}\\/|${FLOWS}\\/|${SRC}\\/|superpowers\\/|docs\\/|flow\\/|resources\\/)`);
 
 // ---------- lib/: dominios extraidos (harness.js = DESPACHADOR; la logica vive en lib/<dominio>.js) ----------
 // CTX compartido: consts + referencias a funciones. Las funciones aun no definidas a esta altura
@@ -518,7 +529,7 @@ function specFmTemplate() {
     '  descripcion: <una linea: que resuelve>\n' +
     '  estado: borrador            # borrador | aprobada | implementada\n' +
     '  fase: <N | transversal>\n' +
-    `  decision: <AAAA-MM-DD-<slug>.md>   # OBLIGATORIA si el cambio toca codigo: el ADR de ${SP}/decisions/\n` +
+    `  decision: <AAAA-MM-DD-<slug>.md>   # OBLIGATORIA si el cambio toca codigo: el ADR de ${DECISIONES}/\n` +
     '                              # con el POR QUE tecnico (que enfoque y contra cuales). El proposal dice\n' +
     '                              # el QUE; sin este enlace, el enfoque elegido se pierde.\n' +
     '  issue: <N>                  # OPCIONAL pero RECOMENDADO: la tarea de la forja que lo ejecuta.\n' +
@@ -616,7 +627,7 @@ function ciclosAbiertos() {
 // solo en validate — es el mismo sitio de gestion que cambios/riesgos, merece la misma vigilancia.
 function decisionesAbiertas() {
   if (NO_INSTANCIA) return [];
-  const dir = path.join(ROOT, `${SP}/decisions`);
+  const dir = path.join(ROOT, `${DECISIONES}`);
   let files = []; try { files = fs.readdirSync(dir).filter((f) => /\.md$/i.test(f)); } catch { return []; }
   const abiertas = [];
   for (const f of files) {
@@ -625,7 +636,7 @@ function decisionesAbiertas() {
     if (st === 'propuesta') abiertas.push(`- ${f.replace(/\.md$/i, '')} · deciders: ${fm.deciders || 'sin asignar'}`);
   }
   if (!abiertas.length) return [];
-  return [`Decisiones PROPUESTAS sin resolver (${abiertas.length}) — cierra a aceptada/rechazada:`, ...conTope(abiertas, 8, `${SP}/decisions/`)];
+  return [`Decisiones PROPUESTAS sin resolver (${abiertas.length}) — cierra a aceptada/rechazada:`, ...conTope(abiertas, 8, `${DECISIONES}/`)];
 }
 // Recorta una lista de sesion a 'max' entradas y dice donde esta el resto. Lo que se inyecta en cada
 // prompt debe ser CONSTANTE con la edad del proyecto; el detalle completo siempre esta en el repo.
@@ -648,7 +659,7 @@ let DOC_STATUS = ['draft', 'in_review', 'approved', 'obsolete'];
 
 function docsControlados() {
   const out = [];
-  for (const f of [...walkFiles(DOCS), ...walkFiles(SP)]) {
+  for (const f of [...walkFiles(DOCS), ...GESTION_DIRS.flatMap((d) => walkFiles(d))]) {
     if (!/\.md$/i.test(f.name)) continue;
     // Las PLANTILLAS (documentos/plantillas/) son esqueletos, NO documentos: llevan la cabecera FARO con
     // doc_id VACIO como referencia para el redactor; no se inventarian ni se validan ni se publican.
@@ -770,7 +781,7 @@ function adrEsLegacy(fichero) {
 }
 
 function adrIssues() {
-  const dir = path.join(ROOT, `${SP}/decisions`);
+  const dir = path.join(ROOT, `${DECISIONES}`);
   if (!fs.existsSync(dir)) return [];
   const issues = [];
   const bloqueantes = [];        // ADR nuevos incompletos: estos SI tumban validate
@@ -788,23 +799,23 @@ function adrIssues() {
     // de dos lineas pasaba. Un ADR sin 'Alternativas consideradas' no permite saber si algo se
     // valoro y se descarto o si nadie lo penso — son opuestos, y es justo lo que hay que responder
     // cada vez que alguien reabre el tema.
-    const inc = triaje.adrIncompleto({ archivo: `${SP}/decisions/${f}`, titulo: fm.title || slug, texto: crudo },
+    const inc = triaje.adrIncompleto({ archivo: `${DECISIONES}/${f}`, titulo: fm.title || slug, texto: crudo },
       { legacy: adrEsLegacy(f) });
     // Un ADR NUEVO incompleto SI bloquea (por eso viaja aparte): si no, la deuda crece con cada
     // decision y el triaje nunca llega a tener criterio que citar.
     if (inc) (inc.bloquea ? bloqueantes : issues).push(inc.aviso);
     byName.set(slug, fm);
     const st = String(fm.status || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-    if (!fm.status) issues.push(`${SP}/decisions/${f}: falta 'status:' (${ADR_STATUS.join(' | ')})`);
-    else if (!ADR_STATUS.includes(st)) issues.push(`${SP}/decisions/${f}: status '${fm.status}' invalido (usa ${ADR_STATUS.join(' | ')})`);
-    if (!fm.deciders) issues.push(`${SP}/decisions/${f}: falta 'deciders:' (quien decide, '@usuario')`);
-    else if (!String(fm.deciders).includes('@')) issues.push(`${SP}/decisions/${f}: 'deciders:' deberia llevar '@usuario' (git user), no texto libre`);
-    if (st === 'sustituida' && !fm['superseded-by']) issues.push(`${SP}/decisions/${f}: status 'sustituida' SIN 'superseded-by' — el linaje se rompe (¿por cual decision se sustituyo?)`);
+    if (!fm.status) issues.push(`${DECISIONES}/${f}: falta 'status:' (${ADR_STATUS.join(' | ')})`);
+    else if (!ADR_STATUS.includes(st)) issues.push(`${DECISIONES}/${f}: status '${fm.status}' invalido (usa ${ADR_STATUS.join(' | ')})`);
+    if (!fm.deciders) issues.push(`${DECISIONES}/${f}: falta 'deciders:' (quien decide, '@usuario')`);
+    else if (!String(fm.deciders).includes('@')) issues.push(`${DECISIONES}/${f}: 'deciders:' deberia llevar '@usuario' (git user), no texto libre`);
+    if (st === 'sustituida' && !fm['superseded-by']) issues.push(`${DECISIONES}/${f}: status 'sustituida' SIN 'superseded-by' — el linaje se rompe (¿por cual decision se sustituyo?)`);
   }
   // Coherencia cruzada: si A dice supersedes:B, B deberia decir superseded-by:A (y viceversa).
   for (const [slug, fm] of byName) {
     if (fm.supersedes && byName.has(fm.supersedes) && byName.get(fm.supersedes)['superseded-by'] !== slug) {
-      issues.push(`${SP}/decisions/${slug}.md dice supersedes:${fm.supersedes}, pero ese ADR no tiene superseded-by:${slug} — enlaza el linaje en ambos sentidos.`);
+      issues.push(`${DECISIONES}/${slug}.md dice supersedes:${fm.supersedes}, pero ese ADR no tiene superseded-by:${slug} — enlaza el linaje en ambos sentidos.`);
     }
   }
   // Sigue devolviendo el ARRAY de avisos (quien ya la llamaba no se entera), con los bloqueantes
@@ -936,7 +947,7 @@ function bloqueadasLines() {
   // TOPE: en un proyecto con historia esta lista crecia sin limite y se inyectaba entera en CADA
   // sesion. El detalle completo vive en ESTADO.md; aqui basta con lo bastante para actuar.
   return [
-    `TAREAS BLOQUEADAS (${rows.length}) — agrupadas para actuar (desbloquear, escalar, o registrar el bloqueante como riesgo en ${SP}/risks.md):`,
+    `TAREAS BLOQUEADAS (${rows.length}) — agrupadas para actuar (desbloquear, escalar, o registrar el bloqueante como riesgo en ${RIESGOS}):`,
     ...conTope(rows, 8, ESTADO_FILE),
   ];
 }
@@ -1049,7 +1060,7 @@ function onboardingDirective() {
     `2. Crea ${ESTADO_FILE} con el formato estandar: frontmatter (nombre, clave, objetivo, estado, fases_total, fase_actual, owner, funcional) ` +
     "+ una seccion '### Fase N · <nombre> — draft' por fase con tareas checkbox (owner opcional: '@usuario'). " +
     'La CLAVE documental (estilo Jira, unica en la org, estable de por vida): sugierela con `harness.js clave --sugerir "<nombre>"` y fijala con `harness.js clave <CLAVE>`. NO añadas campos que el usuario no haya pedido.',
-    `Registra los riesgos detectados en ${SP}/risks.md.`,
+    `Registra los riesgos detectados en ${RIESGOS}.`,
     // Las tareas del faseo son la semilla de los issues: si nacen atomizadas, el hito se llena de
     // issues de un rato que generan ramas que nadie cierra. Agrupar aqui es mas barato que reagrupar
     // despues, cuando ya hay ramas y PRs abiertos por cada trocito.
@@ -1075,7 +1086,7 @@ function onboardingDirective() {
     // FINAL EXPLICITO. Sin esto el agente encadena de largo: escribe el faseo y sigue hasta abrir un
     // cambio con 'fase: N' cuando esa fase aun no existe como hito en la forja ('hito sync' no ha
     // corrido). El cambio nace anclado a algo que no esta, y nadie lo nota.
-    `AQUI TERMINA EL ONBOARDING: ${ESTADO_FILE} + ${SP}/risks.md + el andamiaje, todo en la rama de arranque, y PR a ${RAMA_PRINCIPAL}. ` +
+    `AQUI TERMINA EL ONBOARDING: ${ESTADO_FILE} + ${RIESGOS} + el andamiaje, todo en la rama de arranque, y PR a ${RAMA_PRINCIPAL}. ` +
     'NO crees cambios, specs, tasks.md ni issues todavia: las fases NO existen como hitos hasta que el arranque se integre y corras `hito sync`. ' +
     "Despues de eso: `hito sync` -> `asignar-tarea ... --hito <N>` (y cambia el estado de la fase de 'draft' a 'pending' en el mismo commit) -> `rama <tipo> \"<tema>\" --issue <N>`, y el primer cambio nace AHI.",
   );
@@ -1322,7 +1333,7 @@ function docIndiceLines() {
   const docs = docsControlados();
   const out = [];
   const adr = adrFueraDeSitio();
-  if (adr.length) out.push(`ADR fuera de sitio en ${DOCS}/decisiones/ (${adr.length}): un ADR es GESTION, muevelos a ${SP}/decisions/<AAAA-MM-DD>-<slug>.md.`);
+  if (adr.length) out.push(`ADR fuera de sitio en ${DOCS}/decisiones/ (${adr.length}): un ADR es GESTION, muevelos a ${DECISIONES}/<AAAA-MM-DD>-<slug>.md.`);
   if (docs.length) {
     const por = {};
     for (const d of docs) por[d.status] = (por[d.status] || 0) + 1;
@@ -1453,11 +1464,11 @@ function indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloqu
   // ORDEN = prioridad dentro de los avisos: si el presupuesto obliga a recortar, se va lo del final.
   const avisos = [
     // #293: repo con el layout antiguo (gestion/, ESTADO.md, .faro.json en la raiz). Se lee igual; se avisa de migrar.
-    ...(PATHS.legado && REPO_ADOPTADO && !NO_INSTANCIA ? [LAYOUT_LEGADO] : []),
+    ...(PATHS.layout !== 'en' && REPO_ADOPTADO && !NO_INSTANCIA ? [LAYOUT_LEGADO] : []),   // #42: tambien faro/gestion
     ...requisitosLines({ agregado: true }),
     ...covResumen,
     ...cov.filter((l) => /^Cambios aprobados SIN plan/.test(l)),
-    ...una(decisionesAbiertas(), 300, `${SP}/decisions/`),
+    ...una(decisionesAbiertas(), 300, `${DECISIONES}/`),
     ...una(responsabilidadLines(), 450),
     ...docIndiceLines(),
     // Fuentes sin digerir: la lista se agrega, pero la DIRECTIVA (y el aviso de binarios) se quedan:
@@ -1473,7 +1484,7 @@ function indiceSesion({ cabecera, comunicacion, resumen, funcionalL, estadoBloqu
     ...una(ghResumenLines(), 450),
     ...resumenAgregadoLines(),
     // Navegacion (#157): solo si hay registros o documentos controlados a los que ir.
-    ...(fs.existsSync(path.join(ROOT, SP, 'tareas')) || docsControlados().length ? [require('./lib/navegacion.js').lineaNavegacion()] : []),
+    ...(fs.existsSync(path.join(ROOT, TAREAS_DIR)) || docsControlados().length ? [require('./lib/navegacion.js').lineaNavegacion()] : []),
     ...(!NO_INSTANCIA && ini ? una(tareasLegacySinMigrar(ini.fases), 450) : []),
     ...una(plugin, 500),
     ...(!superpowersDetected() ? ['ATENCION: plugin superpowers NO detectado — el flujo brainstorm->spec->plan pierde sus skills. Indica al usuario: claude plugin install superpowers@claude-plugins-official (requiere reiniciar la sesion).'] : []),
@@ -1718,24 +1729,24 @@ function cmdSession(opts = {}) {
     ...tagLines(),
     'Estado de artefactos:',
     changesLine(),
-    folderLine(`${SP}/brainstorming`),
-    folderLine(`${SP}/decisions`),
-    folderLine(`${REPORTING}/informes`),
+    folderLine(`${BRAINSTORMING}`),
+    folderLine(`${DECISIONES}`),
+    folderLine(`${INFORMES}`),
     ...(plans.length ? ['Progreso de planes:', ...plans] : []),
     'Convenciones (rutas relativas a la raiz del repo):',
     `- Estado y fases de la iniciativa -> ${ESTADO_FILE} (fuente de verdad del faseo)`,
-    `- Brainstorming -> ${SP}/brainstorming/AAAA-MM-DD-<tema>.md`,
+    `- Brainstorming -> ${BRAINSTORMING}/AAAA-MM-DD-<tema>.md`,
     `- Cambio (spec + plan) -> ${CHANGES_DIR}/<cambio>/proposal.md (QUE, frontmatter de ciclo de vida) + tasks.md (COMO, checkboxes); flujo /faro:cambio -> /faro:aplicar -> /faro:archivar (al completar -> archive/)`,
-    `- Decisiones (ADR, estandar MADR/Nygard) -> ${SP}/decisions/AAAA-MM-DD-<decision>.md, status: propuesta|aceptada|rechazada|sustituida (deciders: '@usuario'; 'sustituida' exige superseded-by con el linaje enlazado en ambos ADR) · Riesgos -> ${SP}/risks.md (RAID). REGLA: los riesgos son SIEMPRE inherentes al PROYECTO (negocio, documentacion, alcance, dependencias) — NUNCA bugs/limitaciones del framework/harness/tooling; esos NO van aqui, se reportan aparte. El agente enfoca el RAID en el proyecto.`,
-    `- Requisitos de negocio -> ${SP}/requisitos.md ('## REQ-NN · <nombre>' + estado: propuesto|aceptado|en-cambio|entregado|descartado + origen: <fuente que lo trajo>). Nacen de DIGERIR ${PATHS.dir('fuentes')}/ (el harness señala fuentes sin digerir); un requisito aceptado debe quedar CUBIERTO por un cambio o una tarea que cite su REQ-NN (el harness valida formato y avisa de huecos de trazabilidad).`,
-    `- Informe de CIERRE DE FASE (obligatorio) -> ${REPORTING}/informes/AAAA-MM-DD-fase-<N>-informe.md (plano, datado; es el gate de cierre).`,
+    `- Decisiones (ADR, estandar MADR/Nygard) -> ${DECISIONES}/AAAA-MM-DD-<decision>.md, status: propuesta|aceptada|rechazada|sustituida (deciders: '@usuario'; 'sustituida' exige superseded-by con el linaje enlazado en ambos ADR) · Riesgos -> ${RIESGOS} (RAID). REGLA: los riesgos son SIEMPRE inherentes al PROYECTO (negocio, documentacion, alcance, dependencias) — NUNCA bugs/limitaciones del framework/harness/tooling; esos NO van aqui, se reportan aparte. El agente enfoca el RAID en el proyecto.`,
+    `- Requisitos de negocio -> ${REQUISITOS} ('## REQ-NN · <nombre>' + estado: propuesto|aceptado|en-cambio|entregado|descartado + origen: <fuente que lo trajo>). Nacen de DIGERIR ${PATHS.dir('fuentes')}/ (el harness señala fuentes sin digerir); un requisito aceptado debe quedar CUBIERTO por un cambio o una tarea que cite su REQ-NN (el harness valida formato y avisa de huecos de trazabilidad).`,
+    `- Informe de CIERRE DE FASE (obligatorio) -> ${INFORMES}/AAAA-MM-DD-fase-<N>-informe.md (plano, datado; es el gate de cierre).`,
     `- Informe/Presentacion/one-pager PUNTUAL por-tema (/faro:reportar <tema> · /faro:onepager <tema>): el agente lo CONFECCIONA desde el documento de referencia (no lo trocea) en subcarpeta ${REPORTING}/{informes,presentaciones}/<tema>/<tema>-AAAA-MM-DD.md + .html. REPORTING SIEMPRE versionado por FECHA (nunca sin fecha): misma fecha -> ACTUALIZA ese fichero (se re-pide ese dia); fecha nueva -> snapshot nuevo. (El documento VIVO en documentos/ tiene su control aparte: doc_id/estado/version.) docgen es solo la imprenta (vista documento vertical · --presentacion horizontal animada).`,
     '- Validacion completa bajo demanda/CI: node .claude/hooks/harness.js validate (exit != 0 si hay errores).',
     `- Plantillas: estructuras de documento por tipo en documentos/plantillas/ (con cabecera FARO faro_docs ya puesta) · plantillas HTML de marca (faro-documento/-presentacion/-informe) + render en documentos/plantillas/html/.`,
     `- CONTROL DOCUMENTAL (obligatorio, gestion profesional): todo documento controlado (con doc_id) va SIEMPRE en subcarpeta tematica documentos/<tema>/ (NUNCA en la raiz de documentos/) con nombre <doc_id>-<slug>.md (el ID viaja en el nombre). Temas canonicos: funcional/ (BRF/PRF/FUN), integraciones/<sistema>/ (ANA), flujos/ (MAN), diseno/ (DIS), entregables/ (HTML); el resto, documentos/<tema>/ libre. El TIPO no se declara aparte: va DENTRO del doc_id (CLAVE-TIPO-NNN), asi que elegir bien el tipo al pedir el id ES la clasificacion — un campo 'type' suelto solo anade una segunda fuente que puede contradecir al id. Elige el tipo segun el CONTENIDO consultando el contrato (harness.js tipo = catalogo · harness.js tipo <CODIGO> = secciones, criterio y errores tipicos), no de memoria: trabajo tecnico/API -> pack con ANA de integracion, ARQ, DIS, etc. — el harness avisa del pack que falta. ESTADOS: draft -> in_review -> approved -> obsolete (la aprobacion real la da el merge a main). VERSIONADO: todo cambio de contenido SUBE la version (SemVer) y anade fila en 'Control de versiones'. Genera el id: node "\${CLAUDE_PLUGIN_ROOT}/hooks/harness.js" docref <TIPO> (usa la CLAVE fijada con 'harness.js clave' — unica en la org, estable de por vida). El harness valida ubicacion, nombre, frontmatter y estados (gate de validate).`,
-    `- Presentacion de estado a direccion -> ${REPORTING}/presentaciones/AAAA-MM-DD-presentacion-estado.html (/faro:reportar sin tema; SIEMPRE datada, misma regla que el reporting: misma fecha actualiza, fecha nueva = snapshot; "presentada" -> ademas tag presentacion-<fecha>). Skills: /faro:estado /faro:reportar /faro:auditoria /faro:revisar-spec /faro:redactar /faro:forja /faro:renombrar /faro:adoptar /faro:code · directivas (las invoca el agente): faro:gestion-proyectos (aterrizar ideas/requerimientos, enfoque FDE) y faro:documentacion (que es cada artefacto y donde vive).`,
+    `- Presentacion de estado a direccion -> ${PRESENTACIONES}/AAAA-MM-DD-presentacion-estado.html (/faro:reportar sin tema; SIEMPRE datada, misma regla que el reporting: misma fecha actualiza, fecha nueva = snapshot; "presentada" -> ademas tag presentacion-<fecha>). Skills: /faro:estado /faro:reportar /faro:auditoria /faro:revisar-spec /faro:redactar /faro:forja /faro:renombrar /faro:adoptar /faro:code · directivas (las invoca el agente): faro:gestion-proyectos (aterrizar ideas/requerimientos, enfoque FDE) y faro:documentacion (que es cada artefacto y donde vive).`,
   ];
-  if (risks) lines.push(`Riesgos abiertos: ${risks} (${SP}/risks.md).`);
+  if (risks) lines.push(`Riesgos abiertos: ${risks} (${RIESGOS}).`);
   if (weekly) lines.push(SEMANAL_PENDIENTE);
   if (!superpowersDetected()) {
     // Canal vigente: el marketplace OFICIAL de Anthropic (claude-plugins-official) — NO el legado obra/.
@@ -2062,7 +2073,7 @@ function cmdPreDoc() {
         `'### Fase N · <nombre> — <estado>'; estados ${VALID_STATES.join(' | ')}; solo UNA fase activa (${ACTIVE_STATES.join('/')}); ` +
         `tareas checkbox por fase (owner opcional '@usuario' · bloqueo opcional '[bloq: <motivo>]' — el harness las agrupa); frontmatter admite 'funcional: <ruta>'; ` +
         `cada fase EXIGE una linea 'Objetivo: AAAA-MM-DD' (fecha tentativa, se reajusta libremente despues si cambia el alcance — el harness calcula la deriva); ` +
-        `cerrar fase exige todas las tareas hechas + informe en ${REPORTING}/informes/.`,
+        `cerrar fase exige todas las tareas hechas + informe en ${INFORMES}/.`,
         'PreToolUse',
       );
       return;
@@ -2070,7 +2081,7 @@ function cmdPreDoc() {
     // Cambios spec-driven: proposal.md (la spec) exige frontmatter de ciclo de vida y partir del
     // funcional; tasks.md (el plan) exige su proposal APROBADA. Es el gate spec->plan del estandar.
     // #293: lectura dual — el gate reconoce el cambio en faro/gestion/cambios y en gestion/cambios (sin migrar).
-    const chM = norm.match(new RegExp(`/(?:${PATHS.BASE}/)?gestion/cambios/changes/([^/]+)/(proposal|tasks)\\.md$`));
+    const chM = norm.match(new RegExp(`/(?:(?:${PATHS.BASE}/)?gestion/cambios|${PATHS.BASE})/changes/([^/]+)/(proposal|tasks)\\.md$`));   // #42: tambien faro/changes/
     if (chM && chM[1] !== 'archive') {
       const slug = chM[1];
       if (chM[2] === 'proposal') {
@@ -2117,7 +2128,7 @@ function cmdPreDoc() {
       );
       return;
     }
-    if (m.folder === `${REPORTING}/informes`) {
+    if (m.folder === `${INFORMES}`) {
       avisar(
         'Informe de fase: cubre objetivo, entregables, tareas completadas, desviaciones y recomendacion para la fase siguiente.',
         'PreToolUse',
@@ -2498,7 +2509,7 @@ function cmdDocCheck() {
       if (replan.length) {
         emit(
           `REPLANIFICACION DETECTADA en ${ESTADO_FILE} (cambio de fecha Objetivo):\n${replan.map((l) => `  ${l}`).join('\n')}\n` +
-          `Una fecha objetivo NO se cambia en silencio: registra la correccion como ADR en ${SP}/decisions/ ` +
+          `Una fecha objetivo NO se cambia en silencio: registra la correccion como ADR en ${DECISIONES}/ ` +
           '(fecha anterior, nueva, causa y a que fases arrastra) y menciona la desviacion en el proximo informe. ' +
           'Si el cambio fue un error, revierte la fecha.',
           'PostToolUse',
@@ -2508,7 +2519,7 @@ function cmdDocCheck() {
       return; // faseo correcto y sin replanificacion -> silencio
     }
     // Proposal de cambio spec-driven: valida el frontmatter de ciclo de vida tras escribir.
-    const chM = String(fp || '').replace(/\\/g, '/').match(new RegExp(`/(?:${PATHS.BASE}/)?gestion/cambios/changes/([^/]+)/proposal\\.md$`)); // #293: lectura dual
+    const chM = String(fp || '').replace(/\\/g, '/').match(new RegExp(`/(?:(?:${PATHS.BASE}/)?gestion/cambios|${PATHS.BASE})/changes/([^/]+)/proposal\\.md$`)); // #293: lectura dual
     if (chM && chM[1] !== 'archive') {
       const spec = listSpecs().find((s) => s.name === chM[1]);
       const issues = spec ? specIssues(spec) : [];
@@ -2724,7 +2735,7 @@ function cmdValidate() {
       const repoConCodigo = fs.existsSync(path.join(ROOT, 'src')) || appsConCodigo().length > 0;
       if (repoConCodigo && s.fm.sin_spec !== true) {
         let adrs = [];
-        try { adrs = fs.readdirSync(path.join(ROOT, `${SP}/decisions`)).filter((f) => f.endsWith('.md')); } catch {}
+        try { adrs = fs.readdirSync(path.join(ROOT, `${DECISIONES}`)).filter((f) => f.endsWith('.md')); } catch {}
         const msg = require('./lib/ciclo.js').coherenciaCambioDecision({
           slug: s.name, decision: s.fm.decision, tocaCodigo: true, decisionesExistentes: adrs,
         });
@@ -2819,7 +2830,7 @@ function cmdValidate() {
   gestorAntiguoLines().forEach((w) => flowWarns.push(`[gestor] ${w.replace(/^ⓘ /, '')}`));
   // Registros estructurados de tareas (#149): solo si el repo los tiene (gestion/tareas/); sin ellos,
   // ni se carga el modulo. En fases cerradas solo cuentan los errores de estructura.
-  if (fs.existsSync(path.join(ROOT, SP, 'tareas'))) {
+  if (fs.existsSync(path.join(ROOT, TAREAS_DIR))) {
     require('./lib/tareas-json.js').avisos(ROOT).forEach((w) => flowWarns.push(`[tareas-json] ${w}`));
     const _res = require('./lib/resumen-json.js').aviso(ROOT);
     if (_res) flowWarns.push(`[tareas-json] ${_res}`);
@@ -2856,7 +2867,7 @@ function cmdValidate() {
     riskEstadoIssues().forEach((i) => flowWarns.push(`[riesgos] ${i}`));
     // RIA e ISO/IEC 42001 (#227): si ESTADO.md declara `ia:`; sin declaracion, sugiere la skill si el repo usa IA (#232). Lectura de texto, sin procesos ni red.
     try {
-      const _ria = require('./lib/riesgos-ia.js').revisar({ estado: path.join(ROOT, ESTADO_FILE), riesgos: path.join(ROOT, SP, 'risks.md'), compliance: path.join(ROOT, SP, 'compliance'), raiz: ROOT, modo: ((faroSchema() || {}).enums || {}).ria?.modo });
+      const _ria = require('./lib/riesgos-ia.js').revisar({ estado: path.join(ROOT, ESTADO_FILE), riesgos: path.join(ROOT, RIESGOS), compliance: path.join(ROOT, COMPLIANCE), raiz: ROOT, modo: ((faroSchema() || {}).enums || {}).ria?.modo });
       _ria.errores.forEach((e) => errs.push(`[ria] ${e}`));
       _ria.avisos.forEach((w) => flowWarns.push(`[ria] ${w}`));
     } catch { /* el aviso es opcional */ }
@@ -3092,7 +3103,7 @@ function cmdDocRef() {
   const pre = org ? `${org}-` : '';
   const re = new RegExp(`doc_id:\\s*${pre}${proj}-${tipo}-(\\d+)`, 'i');
   let max = 0;
-  for (const dir of [DOCS, SP]) {
+  for (const dir of [DOCS, ...GESTION_DIRS]) {
     for (const f of walkFiles(dir)) {
       if (!/\.md$/.test(f.name)) continue;
       let t = ''; try { t = fs.readFileSync(path.join(ROOT, f.rel), 'utf8'); } catch {}
@@ -3250,8 +3261,8 @@ function canonId(email, name) {
 function cmdStats() {
   if (!gitInfo()) { process.stdout.write('Sin repo git: no hay estadisticas.\n'); return; }
   const AREAS = [
-    ['cambios', new RegExp(`^${SPEC_BASE}/`)],
-    ['decisiones', new RegExp(`^(?:${SP}|superpowers)/decisions/`)],
+    ['cambios', new RegExp(`^${SPEC_BASE}/(?:specs|changes)/`)],
+    ['decisiones', new RegExp(`^(?:${DECISIONES}|superpowers/decisions)/`)],
     ['informes', new RegExp(`^(?:${INFORMES}|${SP}/informes|superpowers/informes)/`)],
     ['docs', new RegExp(`^(?:${DOCS}|docs)/`)],
     ['tecnico', new RegExp(`^(?:${FLOWS}|flow|${SRC}|resources)/`)],
@@ -3455,7 +3466,7 @@ function cmdDocGen() {
   let outArg = positional[1];
   if (!outArg) {
     const inRel = path.relative(ROOT, path.resolve(ROOT, inMd)).replace(/\\/g, '/');
-    if (new RegExp(`^${REPORTING}/(informes|presentaciones)/[^/]+/`).test(inRel)) {
+    if (new RegExp(`^(?:${INFORMES}|${PRESENTACIONES})/[^/]+/`).test(inRel)) {
       // REPORTING = SNAPSHOT DATADO, SIEMPRE. Antes se heredaba el nombre del MD tal cual, asi que un
       // MD sin fecha producia un HTML sin fecha (y aparecian '-v1-/-v2-' en presentaciones/, mezclando
       // el versionado SemVer de documentos/ con el datado de reporting). Aqui NO hay artefacto "vivo":
@@ -5000,13 +5011,13 @@ function criterioDisponible() {
   let funcional = '';
   try { const fp = funcionalPath(); if (fp) funcional = fs.readFileSync(path.join(ROOT, fp), 'utf8'); } catch { /* sin funcional */ }
 
-  const dir = path.join(ROOT, `${SP}/decisions`);
+  const dir = path.join(ROOT, `${DECISIONES}`);
   const decisiones = [];
   try {
     for (const f of fs.readdirSync(dir).filter((x) => /\.md$/i.test(x))) {
       const texto = fs.readFileSync(path.join(dir, f), 'utf8');
       const fm = parseFrontmatter(texto) || {};
-      decisiones.push({ archivo: `${SP}/decisions/${f}`, titulo: fm.title || f.replace(/\.md$/i, ''), status: fm.status || '', texto, legacy: adrEsLegacy(f) });
+      decisiones.push({ archivo: `${DECISIONES}/${f}`, titulo: fm.title || f.replace(/\.md$/i, ''), status: fm.status || '', texto, legacy: adrEsLegacy(f) });
     }
   } catch { /* sin decisiones */ }
 

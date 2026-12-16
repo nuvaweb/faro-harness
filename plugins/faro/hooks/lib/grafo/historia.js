@@ -174,6 +174,9 @@ function docsQueCitan(root, rel) {
   };
   leerDoc(path.join(root, 'faro', 'ESTADO.md'), 'faro/ESTADO.md');
   recorrer(path.join(root, 'faro', 'gestion'), 'faro/gestion');
+  // #42: layout 'en' (las carpetas que antes colgaban de gestion/)
+  leerDoc(path.join(root, 'faro', 'STATUS.md'), 'faro/STATUS.md');
+  for (const d of ['governance', 'decisions', 'reports', 'presentations', 'specs', 'changes']) recorrer(path.join(root, 'faro', d), `faro/${d}`);
   recorrer(path.join(root, 'gestion'), 'gestion');
   return out;
 }

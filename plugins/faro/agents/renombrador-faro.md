@@ -56,7 +56,7 @@ Tu **comportamiento** manda, se ejecute donde se ejecute. Es tu obligación:
      la búsqueda por el nombre antiguo) · el **`slug` NO se toca** (es el ancla).
    - **Metadato:** actualiza `faro/config.json` (name), la **description** del repo, y estampa
      el topic `antes-<slug-viejo>` (trazabilidad).
-   - **Referencias:** busca el nombre viejo en `faro/documentos/`/`README`/`faro/ESTADO.md` y actualízalo **con
+   - **Referencias:** busca el nombre viejo en `faro/docs/`/`README`/`faro/STATUS.md` y actualízalo **con
      criterio** (títulos y prosa; NO toques el stack ni URLs que dependan de redirección).
 4. **Valida.** `git fetch` (confirma que la redirección resuelve) + `node "${CLAUDE_PLUGIN_ROOT}/hooks/harness.js"
    status`. Confirma que la clasificación y el grafo siguen coherentes (el `concepto` no se movió).
@@ -65,7 +65,7 @@ Tu **comportamiento** manda, se ejecute donde se ejecute. Es tu obligación:
 
 DETECTA el impacto y **CONSULTA (AskUserQuestion)**; el renombrado toca varias cosas y las decide el usuario.
 
-1. **Impacto del nombre** → busca el nombre viejo en `faro/documentos/`/`README`/`faro/ESTADO.md`/metadatos y PRESENTA
+1. **Impacto del nombre** → busca el nombre viejo en `faro/docs/`/`README`/`faro/STATUS.md`/metadatos y PRESENTA
    la lista; que el usuario marque qué actualizar (títulos/prosa sí; URLs con redirección, no).
 2. **¿Solo `name`, o también el término de fondo?** → por defecto cambias solo `name` (y el viejo a
    `alias`). Si el usuario quiere cambiar la IDENTIDAD (slug), CONSÚLTALO: es raro y hay que valorar impacto.

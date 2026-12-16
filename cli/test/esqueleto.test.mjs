@@ -46,7 +46,7 @@ test('copiarEsqueleto: instala el gitignore como .gitignore y deja la estructura
   copiarEsqueleto(destino);
   assert.equal(fs.existsSync(path.join(destino, 'gitignore')), false);
   assert.match(fs.readFileSync(path.join(destino, '.gitignore'), 'utf8'), /\.env/);
-  for (const rel of ['CLAUDE.md', 'README.md', '.claude/settings.json', 'faro/gestion/risks.md', 'faro/documentos/README.md']) {
+  for (const rel of ['CLAUDE.md', 'README.md', '.claude/settings.json', 'faro/governance/risks.md', 'faro/docs/README.md']) {
     assert.ok(fs.existsSync(path.join(destino, rel)), rel);
   }
 });
@@ -54,19 +54,20 @@ test('copiarEsqueleto: instala el gitignore como .gitignore y deja la estructura
 test('copiarEsqueleto: copia las carpetas que solo llevan .gitkeep, que git necesita para conservarlas', () => {
   const destino = temporal();
   copiarEsqueleto(destino);
-  assert.ok(fs.existsSync(path.join(destino, 'faro', 'borrador', 'data', '.gitkeep')));
-  assert.ok(fs.existsSync(path.join(destino, 'faro', 'gestion', 'cambios', 'changes', 'archive', '.gitkeep')));
+  assert.ok(fs.existsSync(path.join(destino, 'faro', 'scratch', 'data', '.gitkeep')));
+  assert.ok(fs.existsSync(path.join(destino, 'faro', 'changes', 'archive', '.gitkeep')));
 });
 
-test('copiarEsqueleto (#293): todo lo de FARO nace bajo faro/; en la raiz solo CLAUDE.md, README, .claude y scripts', () => {
+test('copiarEsqueleto (#293, #42): todo lo de FARO nace bajo faro/, plano y en inglés; en la raiz solo CLAUDE.md, README, .claude y scripts', () => {
   const destino = temporal();
   copiarEsqueleto(destino);
-  for (const area of ['gestion', 'documentos', 'fuentes', 'flujos', 'borrador', 'notebooks']) {
+  for (const area of ['docs', 'governance', 'specs', 'changes', 'decisions', 'reports', 'presentations', 'sources', 'flows', 'scratch', 'notebooks']) {
     assert.equal(fs.existsSync(path.join(destino, area)), false, `${area}/ no debe quedar en la raiz`);
     assert.ok(fs.existsSync(path.join(destino, 'faro', area)), `falta faro/${area}`);
   }
-  assert.equal(detectarLayout(destino), 'faro');
-  assert.match(fs.readFileSync(path.join(destino, '.gitignore'), 'utf8'), /^faro\/borrador\/\*$/m);
+  for (const viejo of ['gestion', 'documentos', 'fuentes', 'flujos', 'borrador']) assert.equal(fs.existsSync(path.join(destino, 'faro', viejo)), false, `faro/${viejo} es del layout antiguo`);
+  assert.equal(detectarLayout(destino), 'en');
+  assert.match(fs.readFileSync(path.join(destino, '.gitignore'), 'utf8'), /^faro\/scratch\/\*$/m);
 });
 
 test('RAIZ_ESQUELETO: apunta al esqueleto que viaja con el CLI', () => {

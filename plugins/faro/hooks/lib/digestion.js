@@ -14,7 +14,7 @@
 module.exports = function (ctx) {
   const { fs, path, ROOT, SP, NO_INSTANCIA, ESTADO_FILE, CHANGES_DIR, FUENTES, git, parseEstado, funcionalPath, walkFiles } = ctx;
 
-  const REQS_FILE = `${SP}/requisitos.md`;
+  const REQS_FILE = `${require('./paths.js')(ROOT).ruta('gestion/requisitos.md')}`;
   const REQ_ESTADOS = ['propuesto', 'aceptado', 'en-cambio', 'entregado', 'descartado'];
   const REQ_FIELDS = ['estado', 'origen'];
 

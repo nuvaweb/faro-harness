@@ -1,4 +1,4 @@
-// #293 — `harness.js migrar-layout`: pasa un repo del layout antiguo (FARO en la raiz) a faro/.
+// #293, #42 — `harness.js migrar-layout`: pasa un repo del layout antiguo (FARO en la raiz) a faro/, plano y en inglés.
 // Mueve con git (el historial sigue a cada fichero), quita .metrics/, reescribe las referencias que se
 // romperian (enlaces markdown, rutas citadas en CLAUDE.md/README, .gitignore, permisos de settings) y
 // nunca deja una migracion a medias: si algo choca, no mueve nada.
@@ -54,57 +54,64 @@ test('plan: en un repo legado enumera lo que mueve y no toca nada', () => {
   const p = mig.plan(d);
   assert.strictEqual(p.motivo, null);
   const de = p.mover.map((m) => m.de);
-  for (const x of ['gestion', 'documentos', 'borrador', 'ESTADO.md', '.faro.json']) assert.ok(de.includes(x), x);
+  // #42: gestion/ se parte (cada hijo a su sitio); el resto se mueve entero
+  for (const x of ['gestion/risks.md', 'gestion/decisions', 'documentos', 'borrador', 'ESTADO.md', '.faro.json']) assert.ok(de.includes(x), x);
+  assert.ok(!de.includes('gestion'));
   assert.ok(p.mover.find((m) => m.de === '.faro.json').a === 'faro/config.json');
   assert.deepStrictEqual(p.quitar, ['.metrics']);
   assert.ok(p.reescribir.includes('CLAUDE.md') && p.reescribir.includes('.gitignore') && p.reescribir.includes('.claude/settings.json'));
   assert.ok(hay(d, 'gestion/risks.md') && !hay(d, 'faro'), 'el plan no mueve nada');
 });
 
-test('aplicar: mueve con git, quita .metrics/ y deja el repo en layout faro', () => {
+test('aplicar: mueve con git, quita .metrics/ y deja el repo en el layout vigente', () => {
   const d = repo(LEGADO);
   const r = mig.aplicar(d);
   assert.strictEqual(r.ok, true, r.motivo);
-  assert.strictEqual(paths.detectarLayout(d), 'faro');
-  for (const x of ['faro/ESTADO.md', 'faro/config.json', 'faro/gestion/risks.md', 'faro/gestion/decisions/x.md', 'faro/documentos/README.md']) assert.ok(hay(d, x), x);
+  assert.strictEqual(paths.detectarLayout(d), 'en');
+  for (const x of ['faro/STATUS.md', 'faro/config.json', 'faro/governance/risks.md', 'faro/decisions/x.md', 'faro/docs/README.md', 'faro/scratch/tmp/.gitkeep']) assert.ok(hay(d, x), x);
   for (const x of ['ESTADO.md', '.faro.json', 'gestion', 'documentos', 'borrador', '.metrics']) assert.ok(!hay(d, x), `${x} sigue en la raiz`);
   assert.ok(hay(d, 'src/index.js') && hay(d, 'CLAUDE.md') && hay(d, 'README.md'), 'lo del producto no se mueve');
   const st = git(d, 'status', '--porcelain');
-  assert.match(st, /^R {2}gestion\/risks\.md -> faro\/gestion\/risks\.md$/m, 'git mv: el historial sigue al fichero');
+  // (risks.md es tan corto que, con sus enlaces reescritos, git ya no lo empareja: se mira uno que no cambia)
+  assert.match(st, /^R {2}gestion\/decisions\/x\.md -> faro\/decisions\/x\.md$/m, 'git mv: el historial sigue al fichero');
   assert.match(st, /^R {2}\.faro\.json -> faro\/config\.json$/m);
 });
 
 test('aplicar: los enlaces relativos siguen apuntando a lo mismo', () => {
   const d = repo(LEGADO);
   mig.aplicar(d);
-  const estado = leer(d, 'faro/ESTADO.md');
-  assert.match(estado, /\[riesgos\]\(gestion\/risks\.md\)/, 'enlace entre movidos: no cambia');
+  const estado = leer(d, 'faro/STATUS.md');
+  assert.match(estado, /\[riesgos\]\(governance\/risks\.md\)/, 'enlace entre movidos: sigue al destino');
   assert.match(estado, /\[guia\]\(\.\.\/CLAUDE\.md\)/);
   assert.match(estado, /\[codigo\]\(\.\.\/src\/index\.js\)/);
-  assert.match(leer(d, 'faro/gestion/risks.md'), /\[estado\]\(\.\.\/ESTADO\.md\)/);
-  const docs = leer(d, 'faro/documentos/README.md');
+  assert.match(leer(d, 'faro/governance/risks.md'), /\[estado\]\(\.\.\/STATUS\.md\)/);
+  assert.match(leer(d, 'faro/governance/risks.md'), /\[aqui\]\(\.\.\/decisions\/x\.md\)/, 'gestion/ se parte: el enlace entre hermanas se recalcula');
+  const docs = leer(d, 'faro/docs/README.md');
   assert.match(docs, /\[config\]\(\.\.\/config\.json\)/);
   assert.match(docs, /\[README\]\(\.\.\/\.\.\/README\.md\)/);
-  assert.match(leer(d, 'README.md'), /\[estado\]\(faro\/ESTADO\.md#fase-1\)/);
+  assert.match(leer(d, 'README.md'), /\[estado\]\(faro\/STATUS\.md#fase-1\)/);
 });
 
 test('aplicar: reescribe rutas citadas, .gitignore y permisos; no toca URLs ni lo del producto', () => {
   const d = repo(LEGADO);
   mig.aplicar(d);
   const claude = leer(d, 'CLAUDE.md');
-  assert.match(claude, /`faro\/gestion\/risks\.md`/);
-  assert.match(claude, /`faro\/ESTADO\.md`/);
+  assert.match(claude, /`faro\/governance\/risks\.md`/);
+  assert.match(claude, /`faro\/STATUS\.md`/);
   assert.match(claude, /`faro\/config\.json`/);
-  assert.match(claude, /\[riesgos\]\(faro\/gestion\/risks\.md\)/);
+  assert.match(claude, /\[riesgos\]\(faro\/governance\/risks\.md\)/);
   assert.match(claude, /https:\/\/x\.test\/gestion\/a/, 'una URL no se toca');
   assert.match(claude, /`src\/` y `scripts\/x\.js`/);
   const gi = leer(d, '.gitignore');
-  assert.match(gi, /^faro\/borrador\/\*$/m);
-  assert.match(gi, /^!faro\/borrador\/tmp\/\.gitkeep$/m);
+  assert.match(gi, /^faro\/scratch\/\*$/m);
+  assert.match(gi, /^!faro\/scratch\/tmp\/\.gitkeep$/m);
   assert.match(gi, /^node_modules\/$/m);
   assert.doesNotMatch(gi, /^\.metrics\/$/m, '.metrics/ ya no existe');
   const allow = JSON.parse(leer(d, '.claude/settings.json')).permissions.allow;
-  assert.ok(allow.includes('Write(faro/gestion/**)') && allow.includes('Edit(faro/ESTADO.md)') && allow.includes('Bash(git status*)'), allow.join(' '));
+  // gestion/ se parte: su permiso se desdobla en uno por destino, sin ampliarlo a todo faro/
+  for (const d2 of ['governance', 'decisions', 'specs', 'changes', 'tasks', 'reports', 'presentations']) assert.ok(allow.includes(`Write(faro/${d2}/**)`), `${d2}: ${allow.join(' ')}`);
+  assert.ok(!allow.some((a) => /faro\/\*\*|gestion/.test(a)), allow.join(' '));
+  assert.ok(allow.includes('Edit(faro/STATUS.md)') && allow.includes('Bash(git status*)'), allow.join(' '));
 });
 
 test('el historial (cambios archivados, ADR, CHANGELOG) conserva sus citas; sus enlaces si se recalculan', () => {
@@ -116,20 +123,20 @@ test('el historial (cambios archivados, ADR, CHANGELOG) conserva sus citas; sus 
     'CLAUDE.md': '# g\n',
   });
   assert.strictEqual(mig.aplicar(d).ok, true);
-  const t = leer(d, 'faro/gestion/cambios/changes/archive/viejo/proposal.md');
+  const t = leer(d, 'faro/changes/archive/viejo/proposal.md');
   assert.match(t, /`gestion\/risks\.md`/, 'la cita historica no se reescribe');
-  assert.match(t, /\[claude\]\(\.\.\/\.\.\/\.\.\/\.\.\/\.\.\/\.\.\/CLAUDE\.md\)/);
+  assert.match(t, /\[claude\]\(\.\.\/\.\.\/\.\.\/\.\.\/CLAUDE\.md\)/);
   assert.match(leer(d, 'CHANGELOG.md'), /`gestion\/risks\.md`/);
-  assert.match(leer(d, 'faro/gestion/decisions/2026-01-01-x.md'), /`gestion\/risks\.md`/);
+  assert.match(leer(d, 'faro/decisions/2026-01-01-x.md'), /`gestion\/risks\.md`/);
 });
 
 test('si algo choca, no mueve nada (nunca una migracion a medias)', () => {
-  const d = repo({ ...LEGADO, 'faro/documentos/otra.md': 'ajeno\n' });
+  const d = repo({ ...LEGADO, 'faro/docs/otra.md': 'ajeno\n' });
   assert.strictEqual(paths.detectarLayout(d), 'legado', 'una faro/ sin marcas no cambia el layout');
   const r = mig.aplicar(d);
   assert.strictEqual(r.ok, false);
-  assert.match(r.motivo, /faro\/documentos/);
-  assert.ok(hay(d, 'gestion/risks.md') && hay(d, 'ESTADO.md') && !hay(d, 'faro/gestion'));
+  assert.match(r.motivo, /faro\/docs/);
+  assert.ok(hay(d, 'gestion/risks.md') && hay(d, 'ESTADO.md') && !hay(d, 'faro/governance'));
 });
 
 test('con cambios sin guardar no migra: la migracion va en su propio commit', () => {
@@ -142,7 +149,7 @@ test('con cambios sin guardar no migra: la migracion va en su propio commit', ()
 });
 
 test('un repo ya migrado, o sin nada de FARO, no tiene nada que migrar', () => {
-  const nuevo = repo({ 'faro/ESTADO.md': '# x\n', 'src/a.js': '' });
+  const nuevo = repo({ 'faro/STATUS.md': '# x\n', 'src/a.js': '' });
   assert.match(mig.plan(nuevo).motivo, /ya/);
   const vacio = repo({ 'src/a.js': '' });
   assert.match(mig.plan(vacio).motivo, /nada/);
@@ -151,11 +158,11 @@ test('un repo ya migrado, o sin nada de FARO, no tiene nada que migrar', () => {
 test('INICIATIVA.md: se migra como ESTADO.md; si conviven los dos, el legado se queda y se avisa', () => {
   const solo = repo({ 'INICIATIVA.md': '# x\n', 'gestion/risks.md': '' });
   assert.strictEqual(mig.aplicar(solo).ok, true);
-  assert.ok(hay(solo, 'faro/ESTADO.md') && !hay(solo, 'INICIATIVA.md'));
+  assert.ok(hay(solo, 'faro/STATUS.md') && !hay(solo, 'INICIATIVA.md'));
   const dos = repo({ 'INICIATIVA.md': '# viejo\n', 'ESTADO.md': '# nuevo\n' });
   const r = mig.aplicar(dos);
   assert.strictEqual(r.ok, true);
-  assert.strictEqual(leer(dos, 'faro/ESTADO.md'), '# nuevo\n');
+  assert.strictEqual(leer(dos, 'faro/STATUS.md'), '# nuevo\n');
   assert.ok(hay(dos, 'INICIATIVA.md'));
   assert.ok(r.avisos.some((a) => /INICIATIVA\.md/.test(a)));
 });
@@ -166,7 +173,7 @@ test('cli --dry-run: imprime el plan y no toca el repo', () => {
   const code = mig.cli(['--dry-run'], { root: d, out: (t) => lineas.push(t) });
   assert.strictEqual(code, 0);
   const txt = lineas.join('\n');
-  assert.match(txt, /gestion\s+→\s+faro\/gestion/);
+  assert.match(txt, /gestion\/risks\.md\s+→\s+faro\/governance\/risks\.md/);
   assert.match(txt, /\.metrics/);
   assert.ok(hay(d, 'gestion/risks.md'));
 });

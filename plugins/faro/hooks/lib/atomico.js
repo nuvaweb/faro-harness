@@ -21,7 +21,7 @@ module.exports = function (ctx) {
   const DEFECTO = {
     max_lineas: 400,
     extensiones: ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.java', '.rb', '.php'],
-    excluir: ['node_modules/', 'dist/', 'build/', '.git/', 'vendor/', 'borrador/', 'plantillas/', 'fuentes/', '.min.', '-lock.'],
+    excluir: ['node_modules/', 'dist/', 'build/', '.git/', 'vendor/', 'borrador/', 'scratch/', 'plantillas/', 'fuentes/', 'sources/', '.min.', '-lock.'],
   };
 
   // El contrato manda; si el repo (o el plugin) no declara enums.atomicidad, cae al defecto.

@@ -15,10 +15,11 @@ test('diagnosticarEstructura: carpeta vacía → git error y capa FARO en aviso'
   assert.equal(get(r, 'faro-roots').estado, 'aviso');
   // Modelo PLUGIN: '.claude' ya NO se exige (el motor vive en el plugin); la taxonomia vigente si.
   assert.ok(!get(r, 'faro-roots').faltan.includes('.claude'));
-  // #293: un repo sin nada de FARO nace con el layout nuevo → las areas se esperan bajo faro/.
-  assert.ok(get(r, 'faro-roots').faltan.includes('faro/documentos'));
-  assert.ok(get(r, 'faro-roots').faltan.includes('faro/gestion'));
+  // #293/#42: un repo sin nada de FARO nace con el layout vigente → las areas se esperan bajo faro/, en inglés.
+  assert.ok(get(r, 'faro-roots').faltan.includes('faro/docs'));
+  assert.ok(get(r, 'faro-roots').faltan.includes('faro/governance'));
   assert.ok(!get(r, 'faro-roots').faltan.includes('gestion'));
+  assert.ok(!get(r, 'faro-roots').faltan.includes('faro/gestion'));
   // Sin copia local de comandos → ok (los provee el plugin como /faro:*).
   assert.equal(get(r, 'comandos').estado, 'ok');
   assert.equal(get(r, 'mcp').estado, 'ok');   // el MCP lo provee el plugin
@@ -26,17 +27,22 @@ test('diagnosticarEstructura: carpeta vacía → git error y capa FARO en aviso'
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('diagnosticarEstructura (#293): FARO en la raíz → aviso de layout con el comando de migración; bajo faro/ → ok', () => {
+test('diagnosticarEstructura (#293, #42): FARO en la raíz o en faro/gestion → aviso con el comando de migración; layout vigente → ok', () => {
   const viejo = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-lay-'));
   fs.mkdirSync(path.join(viejo, 'gestion'));
   const r = diagnosticarEstructura(viejo);
   assert.equal(get(r, 'layout').estado, 'aviso');
   assert.match(get(r, 'layout').detalle, /migrar-layout/);
   assert.ok(get(r, 'faro-roots').faltan.includes('documentos'), 'en un repo legado se esperan las áreas en la raíz, sin abrir faro/ a medias');
-  const nuevo = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-lay2-'));
-  fs.mkdirSync(path.join(nuevo, 'faro', 'gestion'), { recursive: true });
+  const medio = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-lay2-'));
+  fs.mkdirSync(path.join(medio, 'faro', 'gestion'), { recursive: true });
+  assert.equal(get(diagnosticarEstructura(medio), 'layout').estado, 'aviso');
+  assert.match(get(diagnosticarEstructura(medio), 'layout').detalle, /migrar-layout/);
+  const nuevo = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-lay3-'));
+  fs.mkdirSync(path.join(nuevo, 'faro', 'governance'), { recursive: true });
+  fs.writeFileSync(path.join(nuevo, 'faro', 'STATUS.md'), '# Estado\n');
   assert.equal(get(diagnosticarEstructura(nuevo), 'layout').estado, 'ok');
-  for (const d of [viejo, nuevo]) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [viejo, medio, nuevo]) fs.rmSync(d, { recursive: true, force: true });
 });
 
 test('diagnosticarEstructura: copia legada de comandos → aviso de migracion', () => {

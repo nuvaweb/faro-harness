@@ -11,7 +11,7 @@ module.exports = function ({ fs, path, ROOT, SP, PRESENTACIONES, parseEstado, cl
 // Parseo best-effort de la tabla RAID de gestion/risks.md (| Rn | Riesgo | Prob | Impacto | Mitig | Estado |).
 function parseRisks() {
   let text;
-  try { text = fs.readFileSync(path.join(ROOT, `${SP}/risks.md`), 'utf8'); } catch { return null; }
+  try { text = fs.readFileSync(path.join(ROOT, `${require('./paths.js')(ROOT).ruta('gestion/risks.md')}`), 'utf8'); } catch { return null; }
   const risks = [];
   for (const ln of text.split(/\r?\n/)) {
     const t = ln.trim();
@@ -32,7 +32,7 @@ function _riskText(s, max) { max = max || 130; let t = String(s || '').replace(/
 function _riskTag(r) { const s = (r.riesgo + ' ' + r.estado + ' ' + r.mitig).toLowerCase(); if (/ai act|cumplimiento|gdpr|rgpd|\bpii\b|legal|art\.?\s*5/.test(s)) return 'cumplimiento'; if (/bloquea|bloqueado/.test((r.estado || '').toLowerCase())) return 'bloqueado'; if (/muy alto/.test(r.impacto)) return 'muy alto'; if (/alto/.test(r.impacto)) return 'alto'; return r.impacto || 'riesgo'; }
 function _riskWho(r) { const m = (r.raw || '').match(/resp:\s*([^\]]+)\]/i) || (r.raw || '').match(/\(([A-ZÁÉÍÓÑ][a-záéíóñ]+\s+[A-ZÁÉÍÓÑ][a-záéíóñ]+)[^)]*\)/); return m ? m[1].trim() : ''; }
 function _decisionesManual() {
-  let text; try { text = fs.readFileSync(path.join(ROOT, `${SP}/risks.md`), 'utf8'); } catch { return []; }
+  let text; try { text = fs.readFileSync(path.join(ROOT, `${require('./paths.js')(ROOT).ruta('gestion/risks.md')}`), 'utf8'); } catch { return []; }
   const m = text.match(/^##+\s*Decisiones[^\n]*\n([\s\S]*?)(?=\n##?\s|$)/mi);
   if (!m) return [];
   const items = []; const re = /^[-*]\s+(.+)$/gm; let x;

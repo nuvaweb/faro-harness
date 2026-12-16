@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { run, ok, warn, fail, say, caja, spinner, elige, pregunta, confirma, C, YES, NO_OPEN, DRY, argVal, saveConfig, loadConfig } from './core.mjs';
 import { REPO_META, leerMetaRepo, escribirMetaRepo } from './meta.mjs';
-import { rutaFaro, detectarLayout } from './layout.mjs';
+import { rutaFaro, detectarLayout, aEn } from './layout.mjs';
 import { migrarCopiaLegada, escribirSettingsPlugin, revisarPlantillasLegadas } from './plugin.mjs';
 import { usuarioHttp, overrideMarketplace, noreplyDe, cablearHelper } from './gitcred.mjs';
 import { cuentasDe } from './credenciales.mjs';
@@ -129,9 +129,10 @@ function diagnosticarEstructura(destino) {
   // migracion retira. El resto del andamio documental si se comprueba.
   const faltanRoots = faroRoots(destino).filter((r) => r !== '.claude' && !has(r));
   out.push({ id: 'faro-roots', etiqueta: 'Capa FARO', estado: faltanRoots.length ? 'aviso' : 'ok', detalle: faltanRoots.length ? `faltan: ${faltanRoots.join(', ')}` : 'completa', faltan: faltanRoots });
-  // #293: FARO en la raiz es el layout antiguo; el motor lo sigue leyendo, pero se migra a faro/ con el plugin.
-  const legado = detectarLayout(destino) === 'legado';
-  out.push({ id: 'layout', etiqueta: 'Layout FARO', estado: legado ? 'aviso' : 'ok', detalle: legado ? 'FARO en la raíz (layout antiguo): en Claude Code, `harness.js migrar-layout --dry-run` enseña el paso a faro/ y `harness.js migrar-layout` lo hace' : 'todo bajo faro/' });
+  // #293/#42: FARO en la raiz o faro/gestion son layouts antiguos; el motor los sigue leyendo, pero se migran con el plugin.
+  const layout = detectarLayout(destino);
+  const antiguo = { legado: 'FARO en la raíz (layout antiguo)', faro: 'faro/ con la estructura antigua (faro/gestion/…)' }[layout];
+  out.push({ id: 'layout', etiqueta: 'Layout FARO', estado: antiguo ? 'aviso' : 'ok', detalle: antiguo ? `${antiguo}: en Claude Code, \`harness.js migrar-layout --dry-run\` enseña el paso a la estructura vigente y \`harness.js migrar-layout\` lo hace` : 'estructura vigente bajo faro/' });
   // Los comandos /faro:* los provee el PLUGIN: si el repo aun lleva la copia local, es LEGADO a migrar.
   const cmdsLegado = has(path.join('.claude', 'commands', 'faro'));
   out.push({ id: 'comandos', etiqueta: 'Comandos faro', estado: cmdsLegado ? 'aviso' : 'ok', detalle: cmdsLegado ? 'copia legada en .claude/commands/faro — el plugin los provee (/faro:*); migra con check/adoptar' : 'los provee el plugin (/faro:*)' });
@@ -314,6 +315,7 @@ async function finalizarLocal(auth, org, repoName, baseDir, destino, meta, ctx =
           teams: meta.teams, tags: meta.tags, naturaleza: meta.naturaleza,
           plantilla: meta.monorepo ? null : meta.plantillaKey,
           validacion: meta.validacion || null,
+          flujo: meta.flujo || null, worktrees: meta.worktrees || null,
         });
         // El template puede traer ya un .faro.json (p. ej. solo teams): se COMPLETA, no se deja como
         // estaba — si no, el repo nacía sin naturaleza.
@@ -459,6 +461,9 @@ const OVERLAY_EXCLUIR = new Set([
   'faro/borrador/out-doc.html',
   'faro/borrador/out-pres.html',
   'faro/borrador/test-full.md',
+  'faro/scratch/out-doc.html',   // #42: layout 'en'
+  'faro/scratch/out-pres.html',
+  'faro/scratch/test-full.md',
 ]);
 // Copia src->dst; nunca pisa un fichero existente. Colisión: sidecar *.faro SOLO si está en la
 // lista blanca; el resto se deja intacto. `rel` es la ruta relativa acumulada desde la raíz del
@@ -476,14 +481,15 @@ function overlayFaro(src, dst, rel = '') {
   }
   fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst);
 }
-// Roots del andamio FARO que trae el adoptar (NO el stack). TAXONOMIA VIGENTE (#293, espejo de paths.js
-// del harness): todo lo de FARO cuelga de faro/ —{documentos,gestion,fuentes,flujos,borrador,notebooks}/—;
-// scripts/ es del producto y sigue en la raiz. ESTADO.md (faro/ESTADO.md) lo crea el agente en fase 2.
+// Roots del andamio FARO que trae el adoptar (NO el stack). TAXONOMIA VIGENTE (#42, espejo de paths.js del
+// harness): plano y en ingles bajo faro/ —docs, governance, sources, flows, scratch, notebooks—; las listas se
+// escriben en ruta LOGICA (la antigua) y rutaFaro/aEn las traducen. scripts/ es del producto y sigue en la raiz.
+// El STATUS (faro/STATUS.md) lo crea el agente en fase 2.
 // Un repo sin migrar se diagnostica con SU layout (todo en la raiz): faroRoots(destino).
 const FARO_ROOTS_LOGICOS = ['.claude', 'CLAUDE.md', 'documentos', 'gestion', 'fuentes', 'flujos', 'borrador', 'scripts', 'notebooks'];
 const faroRoots = (destino) => FARO_ROOTS_LOGICOS.map((r) => rutaFaro(destino, r));
 // Layout nuevo (lo que nace hoy): referencia para tests y mensajes.
-const FARO_ROOTS = ['.claude', 'CLAUDE.md', ...FARO_ROOTS_LOGICOS.slice(2).map((r) => (r === 'scripts' ? r : `faro/${r}`))];
+const FARO_ROOTS = ['.claude', 'CLAUDE.md', ...FARO_ROOTS_LOGICOS.slice(2).map((r) => aEn(r) || r)];
 // ARBOL FARO completo (espejo de REF_DIRS en el harness, plugin >= 0.8.5). El andamio es estructura
 // vacia: no hay nada que copiar de ningun template, se CREA. El harness lo mantiene en cada sesion;
 // esto solo lo adelanta desde el CLI para que el repo quede coherente sin esperar a abrir Claude Code.
@@ -501,7 +507,7 @@ const FARO_TREE_LOGICO = [
 // #293: el arbol se resuelve con el layout del repo — un repo sin migrar recibe sus carpetas en la raiz
 // (crear faro/gestion en el le cambiaria el layout a medias); uno nuevo o migrado, bajo faro/.
 const faroTree = (destino) => FARO_TREE_LOGICO.map((d) => rutaFaro(destino, d));
-const FARO_TREE = FARO_TREE_LOGICO.map((d) => (d === 'scripts' ? d : `faro/${d}`));
+const FARO_TREE = FARO_TREE_LOGICO.map((d) => aEn(d) || d);
 function carpetasFaroQueFaltan(destino, { soloVacias = false } = {}) {
   return faroTree(destino).filter((d) => {
     const p = path.join(destino, d);
@@ -511,7 +517,7 @@ function carpetasFaroQueFaltan(destino, { soloVacias = false } = {}) {
     try { return fs.readdirSync(p).length === 0; } catch { return false; }
   });
 }
-// .gitignore: MERGE (no pisa el del stack) — añade solo las líneas FARO que falten (faro/borrador/, .env…).
+// .gitignore: MERGE (no pisa el del stack) — añade solo las líneas FARO que falten (faro/scratch/, .env…).
 function mergeGitignore(src, dst) {
   let tmpl = ''; try { tmpl = fs.readFileSync(src, 'utf8'); } catch { return; }
   let cur = ''; try { cur = fs.readFileSync(dst, 'utf8'); } catch {}

@@ -123,7 +123,7 @@ test('leerPlan / escribirPlan: ida y vuelta; ausente -> null; corrupto -> errore
   const r = mp.leerPlan(dir, { org: 'acme-org' });
   assert.deepStrictEqual(r.errores, []);
   assert.deepStrictEqual(r.plan, PLAN());
-  assert.strictEqual(mp.planFile(dir), 'faro/gestion/monorepo-plan.json'); // #293: repo vacío = layout faro/
+  assert.strictEqual(mp.planFile(dir), 'faro/config/monorepo-plan.json'); // #42: repo vacío = layout en
   assert.ok(fs.existsSync(path.join(dir, mp.planFile(dir))));
   fs.writeFileSync(path.join(dir, mp.planFile(dir)), '{ no es json');
   const c = mp.leerPlan(dir);

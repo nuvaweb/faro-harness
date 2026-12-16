@@ -3,7 +3,7 @@ description: "Úsala para convertir en aprendizajes del repo lo que se descubri�
 ---
 
 Un **aprendizaje** es lo que el código no dice: una decisión, un enfoque descartado o un cuidado. Vive en
-`faro/gestion/aprendizajes/AP-NNN-<slug>.md`, versionado. El harness lo cita **antes de editar** los ficheros
+`faro/learnings/AP-NNN-<slug>.md`, versionado. El harness lo cita **antes de editar** los ficheros
 que `toca` (una vez por sesión, haya o no índice del grafo) y al consultarlos con el grafo. **Nada se guarda sin confirmación del usuario.** Ejecútalo en el hilo principal: necesitas
 `AskUserQuestion`.
 

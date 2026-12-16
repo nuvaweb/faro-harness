@@ -138,6 +138,7 @@ test('metadato (#293): un repo sin migrar sigue leyendo y escribiendo su .faro.j
 });
 
 test('FARO_ROOTS: taxonomía vigente (espejo de paths.js del harness), sin nombres legados', () => {
-  for (const r of ['documentos', 'gestion', 'fuentes', 'flujos', 'borrador']) assert.ok(FARO_ROOTS.includes(`faro/${r}`), `falta faro/${r}`);
+  for (const r of ['docs', 'governance', 'sources', 'flows', 'scratch']) assert.ok(FARO_ROOTS.includes(`faro/${r}`), `falta faro/${r}`);
+  for (const r of ['documentos', 'gestion', 'fuentes', 'flujos', 'borrador']) assert.ok(!FARO_ROOTS.includes(`faro/${r}`), `layout antiguo: faro/${r}`);
   for (const viejo of ['superpowers', 'specdriven', 'resources', 'flow', 'playground']) assert.ok(!FARO_ROOTS.includes(viejo), `taxonomía vieja: ${viejo}`);
 });

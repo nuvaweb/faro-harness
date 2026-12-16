@@ -21,7 +21,7 @@ const fasesLite = require('./fases-lite.js');
 
 const ESTADOS = ['pendiente', 'en_curso', 'hecha', 'descartada', 'bloqueada'];
 const FICHERO_REL = 'gestion/resumen.json';   // relativa al layout antiguo; la real, ficheroRel(root) (#293)
-const ficheroRel = (root) => `${require('./paths.js')(root).dir('gestion')}/resumen.json`;
+const ficheroRel = (root) => require('./paths.js')(root).ruta('gestion/resumen.json');
 const rutaResumen = (root) => path.join(root, ...ficheroRel(root).split('/'));
 
 const conteoVacio = () => ({ total: 0, ...Object.fromEntries(ESTADOS.map((e) => [e, 0])) });

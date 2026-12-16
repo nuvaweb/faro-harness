@@ -218,6 +218,7 @@
           "test/subir-con-token.test.mjs",
           "test/layout-faro.test.mjs",
           "test/migrar-layout.test.mjs",
+          "test/layout-en.test.mjs",
           "test/estado-ci.test.mjs",
           "test/flujo-politica.test.mjs",
           "test/peticion-convencion.test.mjs",
