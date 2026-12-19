@@ -12,9 +12,13 @@
 #   · macOS fuera del CI (10x). Para probarlo a mano: node test/run.js en un Mac.
 #
 # FARO 3.0 — flujo directo a main: cada PR va a main con auto-merge; este CI es la puerta (los checks
-# obligatorios los fija la regla de la rama, que gestiona devops). Al integrarse, el job 'release'
-# publica tag + release si plugin.json trae version nueva. La regla de que version pide cada tipo de
-# commit vive en plugins/faro/hooks/lib/flujo.js.
+# obligatorios los fija la regla de la rama, que gestiona devops).
+# VERSION POR FRAGMENTOS (#75): cada PR deja su nota en changes/unreleased/ y no toca plugin.json ni
+# CHANGELOG.md (asi dos PR en paralelo no chocan). En main, 'preparar-release' junta los fragmentos en el
+# PR de release (rama release/siguiente, auto-merge); al integrarse ese PR, 'release' publica tag + release.
+# La regla de que version pide cada tipo de commit vive en plugins/faro/hooks/lib/flujo.js.
+# Un cambio que SOLO toca CHANGELOG, plugin.json y fragmentos (el PR de release) no corre la suite: los
+# jobs arrancan y pasan, porque sus checks son obligatorios.
 name: ci
 on:
   pull_request:
@@ -33,6 +37,8 @@ concurrency:
 # fichero (test/run.js --trozo=i/n, determinista). Con --afectados se reparte solo la seleccion.
 env:
   AFECTADOS: ${{ github.event_name == 'pull_request' && format('--afectados=origin/{0}', github.base_ref) || '' }}
+  # Base para saber si el cambio es solo de release: la del PR, el commit anterior en main o main.
+  BASE_RELEASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || (github.ref == 'refs/heads/main' && 'HEAD~1' || 'origin/main') }}
 
 jobs:
   # Escalon 1: barato y rapido. El nombre se mantiene: lo exige la regla de la rama.
@@ -55,7 +61,11 @@ jobs:
           node-version: 24
       # node directo (no `npm test --`): en Windows el shim de npm para PowerShell puede comerse el `--` y cada
       # job correria la suite entera. Mismos flags que `npm test`.
-      - run: node test/run.js --test-concurrency=1 --trozo=${{ matrix.trozo }}/4 ${{ env.AFECTADOS }}
+      - id: rel
+        shell: bash
+        run: node scripts/release-ci.js solo-release --base "$BASE_RELEASE" >> "$GITHUB_OUTPUT"
+      - if: steps.rel.outputs.solo != 'true'
+        run: node test/run.js --test-concurrency=1 --trozo=${{ matrix.trozo }}/4 ${{ env.AFECTADOS }}
 
   # Escalon 2: Windows, solo si Ubuntu paso (rutas, windowsHide, taskkill...).
   test-windows:
@@ -76,7 +86,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: node test/run.js --test-concurrency=1 --trozo=${{ matrix.trozo }}/4 ${{ env.AFECTADOS }}
+      - id: rel
+        shell: bash
+        run: node scripts/release-ci.js solo-release --base "$BASE_RELEASE" >> "$GITHUB_OUTPUT"
+      - if: steps.rel.outputs.solo != 'true'
+        run: node test/run.js --test-concurrency=1 --trozo=${{ matrix.trozo }}/4 ${{ env.AFECTADOS }}
 
   # Aviso (no rompe): la version de plugin.json sube lo que piden los commits Conventional del PR.
   version:
@@ -93,6 +107,7 @@ jobs:
       - run: node scripts/release-ci.js comprobar --base origin/${{ github.base_ref }}
         env:
           PR_TITULO: ${{ github.event.pull_request.title }}
+          PR_RAMA: ${{ github.head_ref }}
 
   # Publicacion automatica: con Ubuntu y Windows en verde en main, tag vX.Y.Z + release con su CHANGELOG
   # si la version es nueva. Un merge de docs/chore no cambia la version y no publica nada.
@@ -114,5 +129,32 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/release-ci.js publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Con main en verde (y publicado lo que tocara), junta los fragmentos de changes/unreleased en el PR de
+  # release. Un PR creado con el GITHUB_TOKEN no lanza workflows solo: el script dispara este CI en la rama
+  # (workflow_dispatch) para que el PR tenga sus checks y el auto-merge lo integre.
+  # Requiere en el repo: Settings > Actions > General > «Allow GitHub Actions to create and approve pull requests».
+  preparar-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node scripts/release-ci.js preparar
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
