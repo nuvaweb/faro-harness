@@ -113,3 +113,9 @@ test('MENCIONADA: un PR integrado la cita sin palabra de cierre -> se avisa, NO 
 test('MENCIONADA: #62 no casa con #621', () => {
   assert.strictEqual(evaluarTarea(issue(62), [fusionado(63, { body: 'ver #621' })]).estado, 'abierta');
 });
+
+test('MENCIONADA: si la tarea tuvo actividad despues del PR que la cita, ya se reviso -> no se avisa', () => {
+  const prs = [fusionado(63, { body: 'ver #62' })];
+  assert.strictEqual(evaluarTarea(issue(62, { updated_at: '2026-09-20T00:00:00Z' }), prs).estado, 'mencionada');
+  assert.strictEqual(evaluarTarea(issue(62, { updated_at: '2026-10-01T00:00:00Z' }), prs).estado, 'abierta');
+});

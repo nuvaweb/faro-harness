@@ -102,7 +102,8 @@ const enBacklog = (issue) => Boolean(issue && issue.milestone && issue.milestone
 //   descartada            cerrada como 'not_planned'
 //   cerrada-sin-evidencia cerrada como completada sin ningun PR fusionado que la respalde
 //   mencionada            un PR integrado la CITA sin palabra de cierre: puede estar hecha, pero una
-//                         mencion no lo demuestra — se avisa, nunca se cierra sola
+//                         mencion no lo demuestra — se avisa, nunca se cierra sola. Si la tarea tuvo
+//                         actividad DESPUES de ese PR, alguien ya la reviso: deja de avisarse
 //   en-revision           tiene un PR abierto
 //   en-curso              existe una rama con su numero
 //   abierta               nada de lo anterior
@@ -130,7 +131,8 @@ function evaluarTarea(issue, prs, { ramas = [] } = {}) {
   const cita = new RegExp(`#${n}(?![0-9])`);
   const mencion = (prs || []).filter((p) => fusionadoEnEntrega(p) && !suyos.includes(p) && cita.test(`${p.title || ''}\n${p.body || ''}`))[0];
   if (abierto) return { ...base, estado: 'en-revision', accion: null, evidencia: { pr: abierto.number, url: abierto.html_url || null } };
-  if (mencion) return { ...base, estado: 'mencionada', accion: null, evidencia: { pr: mencion.number, url: mencion.html_url || null } };
+  const revisada = mencion && issue.updated_at && String(issue.updated_at) > String(mencion.merged_at);
+  if (mencion && !revisada) return { ...base, estado: 'mencionada', accion: null, evidencia: { pr: mencion.number, url: mencion.html_url || null } };
   const enRama = (ramas || []).some((r) => new RegExp(`(^|/)[^/]+/${n}(-|$)`).test(String(r)));
   return { ...base, estado: enRama ? 'en-curso' : 'abierta', accion: null, evidencia: null };
 }
