@@ -27,6 +27,10 @@ const TIMEOUT_MIN = 30;
 // base ausente) se ejecuta todo: ante la duda, nunca se salta un test.
 const ES_CODIGO_AWK = "awk '/^faro\\//||!(/\\.md$/||/^docs\\//){f=1} END{exit !f}'";
 const MSG_DOCS = 'Solo documentacion (*.md, docs/): gates omitidos.';
+// GitLab clona el MR superficial (20 commits por defecto): si la rama es más larga, el commit base no
+// está y sin él el salto de docs y los tests enfocados corren todo, y el trinquete hexagonal cuenta la
+// deuda heredada como nueva. Se trae SOLO ese commit (sin GIT_DEPTH 0); si falla, se sigue como antes.
+const traerBaseGitlab = () => 'if [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ] && ! git cat-file -e "$CI_MERGE_REQUEST_DIFF_BASE_SHA^{commit}" 2>/dev/null; then git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA" || true; fi';
 const soloDocsGitlab = () => `if [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ] && F=$(git diff --name-only "$CI_MERGE_REQUEST_DIFF_BASE_SHA" HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo "${MSG_DOCS}"; exit 0; fi`;
 // GitHub: en pull_request el checkout es el commit de fusion, y HEAD^1 la punta de la rama destino.
 const soloDocsGithub = () => `echo "FARO_BASE=$(git rev-parse HEAD^1)" >> "$GITHUB_ENV"; if F=$(git diff --name-only HEAD^1 HEAD) && ! printf '%s\\n' "$F" | ${ES_CODIGO_AWK}; then echo FARO_SOLO_DOCS=1 >> "$GITHUB_ENV"; echo "${MSG_DOCS}"; fi`;
@@ -371,4 +375,4 @@ export async function plantilla(ext, crear) {
 }
 `;
 
-module.exports = { revisarReparto, e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
+module.exports = { revisarReparto, e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, traerBaseGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };

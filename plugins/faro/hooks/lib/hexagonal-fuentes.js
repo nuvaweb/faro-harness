@@ -39,6 +39,50 @@ module.exports = function ({ fs, path, ROOT }) {
     }
     return { arquitectura, ficheros };
   }
+  // La misma lectura, pero de un COMMIT (la base de la rama, para el trinquete): el contrato y el codigo
+  // tal como estaban alli, sin tocar el arbol de trabajo. Un solo 'git cat-file --batch' para todo.
+  // Devuelve { arquitectura, ficheros } como leerBase, o null si no se puede leer el commit.
+  function leerBaseEnRef(base, ref, spawnSync) {
+    const git = (args, input, bytes) => spawnSync('git', ['-C', ROOT, ...args], { input, ...(bytes ? {} : { encoding: 'utf8' }), maxBuffer: 256 * 1024 * 1024, timeout: 60000, windowsHide: true });
+    const ls = git(['ls-tree', '-r', '--name-only', '-z', ref, '--', base || '.']);
+    if (!ls || ls.status !== 0) return null;
+    const enBase = (rel) => (base ? rel.slice(base.length + 1) : rel);
+    const todos = ls.stdout.split('\0').filter(Boolean);
+    const rels = todos.filter((rel) => {
+      const seg = enBase(rel).split('/');
+      if (seg.some((s) => s.startsWith('.')) || generados.excluidoPorRuta(rel)) return false;
+      if (seg.slice(0, -1).some((s) => SALTAR.has(s))) return false;
+      if (!base && (seg[0] === 'apps' || seg[0] === 'packages') && seg.length > 1) return false;
+      return Boolean(LENG.lenguajeDe(seg[seg.length - 1]));
+    });
+    const arq = base ? `${base}/ARCHITECTURE.md` : 'ARCHITECTURE.md';
+    const pedir = [arq, ...rels];
+    const r = git(['cat-file', '--batch'], pedir.map((rel) => `${ref}:${rel}`).join('\n') + '\n', true);
+    if (!r || r.status !== 0) return null;
+    // Salida: '<sha> blob <n>\n<contenido>\n' o '<obj> missing\n'. Se trocea por bytes (n es en bytes).
+    const buf = r.stdout;
+    const textos = [];
+    let i = 0;
+    for (let k = 0; k < pedir.length && i < buf.length; k++) {
+      const fin = buf.indexOf(10, i);
+      const cab = buf.toString('utf8', i, fin);
+      i = fin + 1;
+      const m = cab.match(/ blob (\d+)$/);
+      if (!m) { textos.push(null); continue; }
+      const n = Number(m[1]);
+      textos.push(buf.toString('utf8', i, i + n));
+      i += n + 1;
+    }
+    const arquitectura = textos[0];
+    const ficheros = [];
+    rels.forEach((rel, k) => {
+      const texto = textos[k + 1];
+      if (texto == null) return;
+      if (/\.d\.[cm]?ts$/i.test(rel) && generados.CABECERA_GENERADA.test(texto.slice(0, 600).split(/\r?\n/).slice(0, 5).join('\n'))) return;
+      ficheros.push({ rel: enBase(rel), ...LENG.extraer(enBase(rel), texto) });
+    });
+    return { arquitectura, ficheros };
+  }
   // Si una ruta relativa a la base existe (para planRenombrado).
   const existe = (base) => (rel) => fs.existsSync(path.join(ROOT, base, rel));
 
@@ -87,5 +131,5 @@ module.exports = function ({ fs, path, ROOT }) {
     return { movidas: plan.movimientos.length, lineas, configuracion };
   }
 
-  return { leerBase, existe, aplicarRenombrado };
+  return { leerBase, leerBaseEnRef, existe, aplicarRenombrado };
 };

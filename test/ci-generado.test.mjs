@@ -339,3 +339,29 @@ test('ci GitLab: recomienda probar el MR contra main actual (merged results / me
   assert.match(r.stdout, /merged results/i);
   assert.match(r.stdout, /merge train/i);
 });
+
+// Trinquete hexagonal (3.19.0): GitLab clona el MR a 20 commits y el commit base puede no estar; sin él,
+// la deuda heredada contaría como nueva (y el salto de docs y los tests enfocados correrían todo).
+test('ci GitLab: trae el commit base del MR (un solo commit) antes de saltar docs y de los gates', () => {
+  const gl = repo('ci-base-gl', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
+  run([HARNESS, 'ci'], gl);
+  const y = fs.readFileSync(path.join(gl, '.gitlab-ci.yml'), 'utf8');
+  const i = y.indexOf('git fetch -q --depth=1 origin "$CI_MERGE_REQUEST_DIFF_BASE_SHA"');
+  assert.ok(i > 0, y);
+  assert.ok(i < y.indexOf('git diff --name-only'), 'antes del salto de documentación');
+  assert.ok(!/GIT_DEPTH: "?0/.test(y.split('\ncalidad:')[0]), 'sin clonar toda la historia en gates');
+});
+
+test('ci GitLab: traer la base no falla si ya está, si no hay MR o si el fetch no puede', () => {
+  const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
+  const cmd = A.traerBaseGitlab();
+  const correr = (base, tiene, fetchOk) => spawnSync('sh', ['-c', `git() { case "$1" in cat-file) ${tiene ? 'return 0' : 'return 1'};; fetch) echo "FETCH $*"; ${fetchOk ? 'return 0' : 'return 128'};; esac; }; ${cmd}; echo FIN`], { encoding: 'utf8', env: { ...process.env, CI_MERGE_REQUEST_DIFF_BASE_SHA: base } });
+  let r = correr('abc', false, true);
+  assert.match(r.stdout, /FETCH fetch -q --depth=1 origin abc/); assert.match(r.stdout, /FIN/);
+  r = correr('abc', true, true);
+  assert.ok(!/FETCH/.test(r.stdout)); assert.match(r.stdout, /FIN/);
+  r = correr('', false, true);
+  assert.ok(!/FETCH/.test(r.stdout)); assert.match(r.stdout, /FIN/);
+  r = correr('abc', false, false);
+  assert.strictEqual(r.status, 0); assert.match(r.stdout, /FIN/);
+});

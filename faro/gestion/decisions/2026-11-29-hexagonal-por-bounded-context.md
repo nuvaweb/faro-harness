@@ -17,7 +17,7 @@ La convención hexagonal partía el código por capa (`src/domain`, `src/adapter
 
 ## No objetivos y antiobjetivos
 
-- ~~No romper los repos con hexagonal plana~~ — revisado por el usuario: la hexagonal plana **bloquea** (ver «Sin contextos declarados»). Lo que no se rompe es el camino: `--plan` propone los contextos y `--renombrar` hace lo mecánico.
+- ~~No romper los repos con hexagonal plana~~ — revisado por el usuario: la hexagonal plana **bloquea** (ver «Sin contextos declarados»). Revisado de nuevo el 2026-12-19: avisa y sugiere, no bloquea. Lo que no se rompe es el camino: `--plan` propone los contextos y `--renombrar` hace lo mecánico.
 - FARO no mantiene una lista de productos. Producto es lo que el propio repo nombra en `adapters/<tech>/`, más las nubes que ya reconoce (`SDK_NUBE`).
 - Antiobjetivo: contextos nombrados por capa técnica (`api/`, `db/`, `utils/`) o por producto (`zoho/`).
 
@@ -98,7 +98,9 @@ Todo en inglés, también las claves (`composition` vale como alias de `entrypoi
 
 ### Sin contextos declarados (hexagonal plana)
 
-**Bloquea** (decisión del usuario): una declaración sin `*` es un error de declaración, «sin bounded contexts: parte el código por contexto de negocio (src/<context>/domain/…); propuesta: harness.js hexagonal --plan». Excepción: un paquete de contexto del monorepo, donde el propio paquete es el contexto y `src/domain/` es lo correcto. La regla 2 se aplica igualmente.
+> Revisado el 2026-12-19 ([2026-12-19-hexagonal-trinquete-y-aviso-previo](2026-12-19-hexagonal-trinquete-y-aviso-previo.md)): ya no bloquea. Es un aviso que sugiere agrupar por contexto, en cada `validate`, con `- mode: incremental` para declarar la migración en curso. Y el gate solo bloquea lo que añade la rama frente a main.
+
+~~**Bloquea** (decisión del usuario)~~: una declaración sin `*` era un error de declaración, «sin bounded contexts: parte el código por contexto de negocio (src/<context>/domain/…); propuesta: harness.js hexagonal --plan». Excepción: un paquete de contexto del monorepo, donde el propio paquete es el contexto y `src/domain/` es lo correcto. La regla 2 se aplica igualmente.
 
 ### Renombrado automático: `harness.js hexagonal --renombrar [--aplicar]`
 

@@ -3683,7 +3683,7 @@ function gitlabCiYaml(plan, gates, iac) {
   const filtro = plan.filtroCambios
     ? [`'export ${plan.filtroCambios}=""; if [ -n "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" ]; then git fetch -q origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"; export ${plan.filtroCambios}="--filter=...[origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME]"; fi'`]
     : [];
-  const script = [ymlComillas(ciAhorro().soloDocsGitlab()), ...(plan.install ? [plan.install] : []), ...filtro, ...gates.map((g) => (plan.mode !== 'monorepo' && ciAhorro().enfocarTests(ROOT, g, 'gitlab')) ? ymlComillas(ciAhorro().enfocarTests(ROOT, g, 'gitlab')) : g.run)];
+  const script = [ymlComillas(ciAhorro().traerBaseGitlab()), ymlComillas(ciAhorro().soloDocsGitlab()), ...(plan.install ? [plan.install] : []), ...filtro, ...gates.map((g) => (plan.mode !== 'monorepo' && ciAhorro().enfocarTests(ROOT, g, 'gitlab')) ? ymlComillas(ciAhorro().enfocarTests(ROOT, g, 'gitlab')) : g.run)];
   // Gestor que no trae la imagen (pnpm, #143): before_script lo habilita y cache guarda su store.
   const before = plan.runtime.gitlabBefore || [];
   const variables = [
@@ -4160,6 +4160,8 @@ async function cmdPrListo(m) {
   if (r.sinToken) { console.log('SIN_TOKEN: conectate -> node .claude/hooks/harness.js auth'); process.exit(2); }
   if (!r.ok) { console.log(`No pude marcarla lista: ${r.msg}`); process.exit(1); }
   console.log(r.yaListo ? `ⓘ La peticion ya estaba lista: ${r.url}${p.publicada ? ' (commits nuevos subidos: el CI se relanza)' : ''}` : `✅ Lista para revisar: ${r.url}  ·  ahora corre el CI, una vez.`);
+  if (r.pipeline) console.log(`  Pipeline nuevo lanzado (el del borrador tenia los jobs en manual)${typeof r.pipeline === 'string' ? `: ${r.pipeline}` : ''}.`);
+  if (r.pipelineError) console.log(`  ⚠ No pude lanzar el pipeline del MR (${r.pipelineError}): lanzalo desde el MR (Pipelines > Run pipeline) o sube un commit.`);
   if (!r.yaListo && CFG_FLUJO.auto_merge && typeof m.activarAutoMerge === 'function') {
     const am = await m.activarAutoMerge({ numero: r.numero, nodeId: r.nodeId, metodo: CFG_FLUJO.metodo_merge, titulo: r.titulo });
     if (am.ok) console.log(`  Auto-merge (${CFG_FLUJO.metodo_merge}) activado: entra en ${RAMA_PRINCIPAL} cuando el CI pase.`);
@@ -4758,12 +4760,36 @@ function hexagonalMonorepo() {
   hexagonalMonoCache = mono;
   return mono;
 }
-function hexagonalDe(b) {
+// Version del plugin: decide si una regla con aviso previo (HX.ESCALADAS) ya bloquea.
+let _versionPluginHx;
+function versionPluginHx() {
+  if (_versionPluginHx === undefined) {
+    try { _versionPluginHx = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '.claude-plugin', 'plugin.json'), 'utf8')).version; } catch { _versionPluginHx = null; }
+  }
+  return _versionPluginHx;
+}
+// LINEA BASE del trinquete: el commit de la principal del que sale la rama. En CI, la base que da la
+// forja (FARO_BASE en GitHub = HEAD^1 del merge; CI_MERGE_REQUEST_DIFF_BASE_SHA en GitLab); en local,
+// merge-base con origin/<principal> o <principal>. null si no hay con que comparar (clon sin la principal).
+let _hexagonalBase;
+function hexagonalBaseRef() {
+  if (_hexagonalBase !== undefined) return _hexagonalBase;
+  const commit = (r) => (r ? git('rev-parse', '--verify', '--quiet', `${r}^{commit}`) : null);
+  const deCi = [process.env.FARO_BASE_HEXAGONAL, process.env.FARO_BASE, process.env.CI_MERGE_REQUEST_DIFF_BASE_SHA].map((r) => (r || '').trim()).find((r) => commit(r));
+  if (deCi) return (_hexagonalBase = { ref: commit(deCi), desde: deCi.slice(0, 12) });
+  const rama = [`origin/${RAMA_PRINCIPAL}`, RAMA_PRINCIPAL].find((r) => commit(r));
+  const mb = rama ? git('merge-base', rama, 'HEAD') : null;
+  return (_hexagonalBase = mb && /^[0-9a-f]{40}$/.test(mb.trim()) ? { ref: mb.trim(), desde: rama } : null);
+}
+function hexagonalDe(b, ref) {
   const HX = require('./lib/hexagonal.js');
-  const { arquitectura, ficheros } = require('./lib/hexagonal-fuentes.js')({ fs, path, ROOT }).leerBase(b.base);
+  const fuentes = require('./lib/hexagonal-fuentes.js')({ fs, path, ROOT });
+  const leido = ref ? fuentes.leerBaseEnRef(b.base, ref, require('child_process').spawnSync) : fuentes.leerBase(b.base);
+  if (!leido) return null;
+  const { arquitectura, ficheros } = leido;
   const declaracion = HX.leerDeclaracion(arquitectura);
   const mono = hexagonalMonorepo();
-  const opciones = {};
+  const opciones = { version: versionPluginHx() };
   if (mono) {
     opciones.paquetesContexto = mono.paquetes;
     opciones.generic = mono.generic;
@@ -4777,19 +4803,38 @@ function hexagonalDe(b) {
   return { app: b.id, tipo: b.tipo, base: b.base || '.', declaracion, ...res, ficheros };
 }
 const hexagonalDonde = (b) => (b.id ? `${b.tipo === 'paquete' ? 'paquete' : 'app'} ${b.id}` : 'ARCHITECTURE.md');
+// TRINQUETE (como la linea base de PHPStan o detekt): solo bloquea lo que la rama ANADE frente a su base
+// (violaciones nuevas, errores de declaracion nuevos). Lo que ya estaba en la principal es deuda conocida:
+// aviso hasta que se pague. Sin base con que comparar, todo cuenta como nuevo (y se dice por que).
 function hexagonalEnValidate(errs, warns, gate) {
+  const HX = require('./lib/hexagonal.js');
   let bases = [];
   try { bases = hexagonalBases(); } catch { return; }
+  const linea = bases.length ? hexagonalBaseRef() : null;
+  let sinBase = false;
   for (const b of bases) {
     const r = hexagonalDe(b);
     const donde = hexagonalDonde(b);
     if (!r.declaracion.declarada && b.tipo === 'paquete') continue;
     if (!r.declaracion.declarada) { warns.push(`[hexagonal] ${donde} no declara la sección '## Hexagonal': propuesta y pasos de migración con harness.js hexagonal --plan${b.id ? ` ${b.id}` : ''}`); continue; }
+    (r.avisos || []).forEach((a) => warns.push(`[hexagonal] ${donde}: ${a}`));
     if (r.conforme) continue;
-    const det = [...r.errores, ...r.violaciones.slice(0, 5).map((v) => `${b.base && b.base !== '.' ? `${b.base}/` : ''}${v.rel}:${v.linea} ${v.regla} (${v.detalle})`)];
-    const msg = `[hexagonal] ${donde}: ${r.violaciones.length} violación(es)${r.errores.length ? ` y ${r.errores.length} error(es) de declaración` : ''} — ${det.join(' · ')}${r.violaciones.length > 5 ? ' …' : ''} (detalle: harness.js hexagonal)`;
+    let enBase = null;
+    if (linea) { try { enBase = hexagonalDe(b, linea.ref); } catch { enBase = null; } }
+    if (!linea) sinBase = true;
+    const t = HX.trinquete(r, enBase && enBase.declaracion.declarada ? enBase : null);
+    const pref = b.base && b.base !== '.' ? `${b.base}/` : '';
+    const lista = (vs) => vs.slice(0, 5).map((v) => `${pref}${v.rel}:${v.linea} ${v.regla} (${v.detalle})`);
+    const heredadas = t.violacionesHeredadas.length + t.erroresHeredados.length;
+    if (heredadas) {
+      warns.push(`[hexagonal] ${donde}: deuda heredada de ${linea.desde} (no la añade esta rama): ${t.violacionesHeredadas.length} violación(es)${t.erroresHeredados.length ? ` y ${t.erroresHeredados.length} error(es) de declaración` : ''} — ${[...t.erroresHeredados, ...lista(t.violacionesHeredadas)].join(' · ')}${t.violacionesHeredadas.length > 5 ? ' …' : ''} (detalle: harness.js hexagonal)`);
+    }
+    if (!t.violaciones.length && !t.errores.length) continue;
+    const nuevas = linea ? ' nueva(s) en esta rama' : '';
+    const msg = `[hexagonal] ${donde}: ${t.violaciones.length} violación(es)${nuevas}${t.errores.length ? ` y ${t.errores.length} error(es) de declaración` : ''} — ${[...t.errores, ...lista(t.violaciones)].join(' · ')}${t.violaciones.length > 5 ? ' …' : ''} (detalle: harness.js hexagonal)`;
     (gate ? errs : warns).push(msg);
   }
+  if (sinBase) warns.push(`[hexagonal] sin línea base: no encuentro ${RAMA_PRINCIPAL} (ni origin/${RAMA_PRINCIPAL}, FARO_BASE o CI_MERGE_REQUEST_DIFF_BASE_SHA) para separar la deuda heredada de lo que añade la rama, así que todo cuenta como nuevo. Trae la principal (git fetch origin ${RAMA_PRINCIPAL}) o pasa la base en FARO_BASE_HEXAGONAL.`);
 }
 // CABLEADO de despliegue (lib/despliegue-cli.js): un repo que despliega y tiene codigo exige hexagonal declarada.
 function despliegueEnValidate(errs, warns) {
@@ -5345,11 +5390,11 @@ else if (cmd === 'tipo') cmdTipo();
 else if (cmd === 'identity') ghMod().cmdIdentity();
 else if (cmd === 'auth') { const m = forjaMod(); if (!m) SIN_FORJA('auth'); else m.cmdAuth(); }
 else if (cmd === 'gh') { if (forgeInfo().forge !== 'github') { SIN_FORJA('gh (transporte de la API de GitHub)'); console.log('En GitLab usa los comandos por intencion: role · pr · issue · comentar · mis-tareas · asignar-tarea · equipo · clave.'); } else ghMod().cmdGh(); }
-else if (cmd === 'pr' && ['ver', 'aprobar', 'mergear'].includes(process.argv[3])) {
+else if (cmd === 'pr' && ['ver', 'aprobar', 'mergear', 'bypass'].includes(process.argv[3])) {
   const m = forjaMod(); const sub = process.argv[3]; const iid = process.argv[4];
-  const fn = m && ({ ver: m.cmdPrVer, aprobar: m.cmdPrAprobar, mergear: m.cmdPrMergear })[sub];
+  const fn = m && ({ ver: m.cmdPrVer, aprobar: m.cmdPrAprobar, mergear: m.cmdPrMergear, bypass: m.cmdPrBypass })[sub];
   if (!fn) SIN_FORJA(`pr ${sub}`);
-  else if (!/^\d+$/.test(iid || '')) { console.log(`Uso: harness.js pr ${sub} <numero>${sub === 'mergear' ? ' --confirmo [--squash|--sin-squash]' : ''}`); process.exit(1); }
+  else if (!/^\d+$/.test(iid || '')) { console.log(`Uso: harness.js pr ${sub} <numero>${sub === 'mergear' ? ' --confirmo [--squash|--sin-squash]' : sub === 'bypass' ? ' --motivo "<motivo de la persona>"' : ''}`); process.exit(1); }
   else fn(iid, process.argv.slice(5));
 }
 else if (cmd === 'pr' && process.argv[3] === 'revisor') { const m = forjaMod(); if (!m) SIN_FORJA('pr revisor'); else require('./lib/forge-intencion.js').cmdPrRevisor(m, process.argv.slice(4)); }

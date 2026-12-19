@@ -55,11 +55,39 @@ function esSdkNube(spec) {
 // exactamente que renombrar, pero son un error de declaracion.
 const CLAVES = {
   domain: 'domain', application: 'application', ports: 'ports', adapters: 'adapters', shared: 'shared',
-  entrypoints: 'entrypoints', composition: 'entrypoints', allowed: 'allowed', generic: 'generic',
+  entrypoints: 'entrypoints', composition: 'entrypoints', allowed: 'allowed', generic: 'generic', mode: 'mode',
 };
+// Modos de la declaracion. 'incremental': la migracion a bounded contexts esta en curso y declarada.
+// Partir por contextos se SUGIERE siempre (aviso con su plan, nunca bloqueo: decision del usuario
+// 2026-12-19); el modo solo deja constancia de que la migracion esta planificada.
+const MODOS = ['incremental'];
+
+// AVISO PREVIO de las reglas que pasan de aviso a bloqueo (decision 2026-12-19): una regla nueva o
+// endurecida avisa al menos una version (minor) antes de bloquear, diciendo desde cual bloqueara, para
+// que los repos lleguen a tiempo. 'desde' es la version del plugin en la que empieza a bloquear.
+// Vacia hoy: ninguna regla esta en transicion. Para endurecer una: anadirla aqui en la version N con
+// desde = N+1 (minor) o mas, y que su mensaje de aviso diga desde cuando bloqueara (avisoPrevio()).
+const ESCALADAS = {};
+// a < b en semver (solo MAJOR.MINOR.PATCH; lo que no se entiende cuenta como 0).
+function versionMenor(a, b) {
+  const n = (v) => String(v || '').split(/[.+-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+  const [x, y] = [n(a), n(b)];
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i];
+  return false;
+}
+// ¿La regla ya bloquea en esta version del plugin? Sin version (uso puro, tests antiguos): si.
+function reglaBloquea(regla, version, escaladas = ESCALADAS) {
+  const e = escaladas[regla];
+  return !e || !version || !versionMenor(version, e.desde);
+}
+// El texto que acompana al aviso de una regla en transicion.
+function avisoPrevio(regla, escaladas = ESCALADAS) {
+  const e = escaladas[regla];
+  return e ? ` — bloqueará desde faro ${e.desde}: corrígelo antes de actualizar` : '';
+}
 const CLAVES_ES = {
   dominio: 'domain', aplicacion: 'application', puertos: 'ports', adaptadores: 'adapters', compartido: 'shared',
-  composicion: 'entrypoints', entradas: 'entrypoints', permitidos: 'allowed', genericos: 'generic',
+  composicion: 'entrypoints', entradas: 'entrypoints', permitidos: 'allowed', genericos: 'generic', modo: 'mode',
 };
 // Carpetas en espanol y su nombre estandar.
 const CARPETA_ES = {
@@ -96,7 +124,7 @@ const sinAcentos = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '');
 const limpiarRuta = (s) => s.replace(/`/g, '').replace(/^\.\//, '').trim();
 const declVacia = () => ({
   declarada: false, capas: { domain: [], application: [], ports: [], adapters: [], shared: [] },
-  entrypoints: [], allowed: [], generic: [], errores: [],
+  entrypoints: [], allowed: [], generic: [], modo: null, errores: [],
 });
 
 // La ruta con cada carpeta en espanol cambiada a su nombre estandar (o null si no tiene ninguna).
@@ -131,6 +159,12 @@ function leerDeclaracion(texto) {
       d.errores.push(`clave en español: \`${kv[1]}\` → \`${clave}\` (renómbrala con harness.js hexagonal --renombrar)`);
     }
     if (!clave) continue;
+    if (clave === 'mode') {
+      const modo = sinAcentos(kv[2].split(/\s+(?:—|#)\s+/)[0].replace(/`/g, '').trim().toLowerCase());
+      if (MODOS.includes(modo)) d.modo = modo;
+      else d.errores.push(`modo desconocido: \`${modo || '(vacío)'}\` (admitido: ${MODOS.join(', ')})`);
+      continue;
+    }
     const valores = kv[2].split(/\s+(?:—|#)\s+/)[0].split(/[,\s]+/).map(limpiarRuta).filter(Boolean);
     if (CAPAS.includes(clave)) d.capas[clave].push(...valores.map((v) => (/\.\w+$/.test(v) || v.endsWith('/') ? v : `${v}/`)));
     else d[clave].push(...valores);
@@ -320,8 +354,13 @@ function comprobar(decl, ficheros, opciones = {}) {
   const contextos = CAPAS.some((c) => decl.capas[c].some((e) => e.split('/').includes('*')));
   const composicionPura = esComposicionPura(decl);
   const propio = opciones.contextoPropio || null;
+  const avisos = [];
   if (decl.declarada && !contextos && !composicionPura && !propio) {
-    errores.push('sin bounded contexts: parte el código por contexto de negocio (src/<context>/domain/…; en monorepo, un paquete por contexto). Propuesta: harness.js hexagonal --plan');
+    // Sugerencia insistente, nunca bloqueo: es hacia donde va la arquitectura, no una regla rota.
+    const msg = 'sin bounded contexts — sugerencia: puedes mejorar la organización agrupando el código por contexto de negocio (src/<context>/domain/, application/, ports/, adapters/<tech>/; en monorepo, un paquete por contexto): cada pieza junto a lo suyo, y los productos solo en sus adaptadores. Propuesta de reparto y pasos: harness.js hexagonal --plan';
+    avisos.push(decl.modo === 'incremental'
+      ? `${msg} (mode: incremental — migración declarada en curso)`
+      : `${msg}. Si la migración ya está en marcha, decláralo con «- mode: incremental» en la sección`);
   }
   if (opciones.paquete && opciones.paquete.nombre && propio) {
     const { nombre, carpeta } = opciones.paquete;
@@ -446,7 +485,31 @@ function comprobar(decl, ficheros, opciones = {}) {
     }
   }
   const conforme = decl.declarada && !errores.length && !violaciones.length;
-  return { conforme, violaciones, errores, sinCapa, contextos, composicionPura };
+  return { conforme, violaciones, errores, avisos, sinCapa, contextos, composicionPura };
+}
+
+// ---------- el trinquete: solo bloquea lo que la rama anade ----------
+
+// Clave estable de una violacion: sin la linea (se mueve con cualquier edicion del fichero).
+const claveViolacion = (v) => `${v.rel}\u0000${v.regla}\u0000${v.detalle}`;
+// Reparte el resultado actual frente al de la base (main): lo que ya estaba es HEREDADO (aviso) y lo
+// que la rama anade es NUEVO (bloquea). Cuenta repeticiones: un import mas igual a uno que ya habia es
+// nuevo. Una declaracion que no existia en la base hace todo nuevo (quien la declara, la cumple).
+// base: resultado de comprobar() en la base, o null si la base no declaraba la seccion.
+function trinquete(actual, base) {
+  const contar = (xs, clave) => xs.reduce((m, x) => m.set(clave(x), (m.get(clave(x)) || 0) + 1), new Map());
+  const repartir = (xs, previos, clave) => {
+    const quedan = contar(previos, clave);
+    const nuevos = []; const heredados = [];
+    for (const x of xs) {
+      const k = clave(x);
+      if (quedan.get(k) > 0) { quedan.set(k, quedan.get(k) - 1); heredados.push(x); } else nuevos.push(x);
+    }
+    return { nuevos, heredados };
+  };
+  const v = repartir(actual.violaciones || [], (base && base.violaciones) || [], claveViolacion);
+  const e = repartir(actual.errores || [], (base && base.errores) || [], (x) => x);
+  return { violaciones: v.nuevos, violacionesHeredadas: v.heredados, errores: e.nuevos, erroresHeredados: e.heredados };
 }
 
 // ---------- el plan de migracion ----------
@@ -504,6 +567,7 @@ function pintar(donde, decl, res) {
     return out;
   }
   for (const e of res.errores) out.push(`hexagonal ${donde}: declaración — ${e}`);
+  for (const a of res.avisos || []) out.push(`hexagonal ${donde}: aviso — ${a}`);
   if (res.conforme) out.push(`hexagonal ${donde}: OK — las dependencias respetan las capas y los contextos declarados.`);
   else if (res.violaciones.length) {
     out.push(`hexagonal ${donde}: ${res.violaciones.length} violación(es):`);
@@ -528,6 +592,6 @@ function pintarPlan(donde, plan) {
 }
 
 module.exports = {
-  leerDeclaracion, comprobar, planMigracion, pintar, pintarPlan, capaDe, contextoDe, raizContexto, rutaEnIngles,
+  leerDeclaracion, comprobar, trinquete, planMigracion, reglaBloquea, avisoPrevio, versionMenor, ESCALADAS, MODOS, pintar, pintarPlan, capaDe, contextoDe, raizContexto, rutaEnIngles,
   esComposicionPura, CAPAS, CARPETA_ES, CLAVES_ES, NUBE_CANONICA, SDK_NUBE, esSdkNube, estiloDe, conEstilo,
 };

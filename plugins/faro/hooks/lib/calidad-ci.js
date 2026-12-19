@@ -18,7 +18,7 @@ const pipInstall = () => 'pip install -q ' + HERRAMIENTAS.map((h) => `"${urlPip(
 // Copia que vive en el repo del proyecto (el CI no tiene el plugin): cabecera con las versiones, que
 // además sirve de clave de caché de pip (cambia cuando cambian los SHA), y el script tal cual.
 function contenidoScript(script) {
-  return `# FARO · herramientas: ${HERRAMIENTAS.map((h) => `${h.nombre}@${h.sha}`).join(' ')}\n${script}`;
+  return `# FARO · herramientas: ${HERRAMIENTAS.map((h) => `${h.nombre}@${h.sha}`).join(' ')}\n# Generado por FARO (harness.js ci): no lo edites a mano, se regenera.\n${script}`;
 }
 
 function jobGithub(checkout) {

@@ -1,4 +1,4 @@
-# calidad.py — generado por FARO (harness.js calidad / harness.js ci). No lo edites a mano: se regenera.
+# calidad.py — fuente en el plugin FARO (hooks/lib/calidad.py). En cada proyecto, harness.js ci deja una copia en .faro/calidad.py.
 #
 # Mide la calidad del código que TOCA un cambio, con los principios de ub-mode
 # (https://github.com/unclebob/ub-mode, MIT) y sus herramientas deterministas:

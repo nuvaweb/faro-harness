@@ -5,6 +5,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const POL = require('./politicas-mr.js');
 
 module.exports = function (g) {
   const { api, pid, f, git, SIN_TOKEN, ROOT, roleInfo } = g;
@@ -124,8 +125,23 @@ module.exports = function (g) {
    estado: ${m.state}${m.draft ? ' (borrador)' : ''} · pipeline: ${m.head_pipeline ? m.head_pipeline.status : 'sin pipeline'} · conflictos: ${m.has_conflicts ? 'SI' : 'no'} · fusionable: ${m.detailed_merge_status || m.merge_status || '?'}`);
     console.log(`   aprobaciones: ${e.aprobada ? 'COMPLETAS' : 'pendientes'} (requeridas ${e.requeridas ?? '?'}, faltan ${e.faltan ?? '?'})${e.por.length ? ' · aprobado por ' + e.por.join(', ') : ''}`);
     for (const r of e.reglas) console.log(`   regla '${r.name}': ${r.approvals_required} requerida(s) · elegibles: ${(r.eligible_approvers || []).map((u) => u.username).join(', ') || '(nadie)'}`);
+    const b = POL.bloqueoPorPolitica(m, e.reglas);
+    if (b) console.log(POL.pista(b, m.iid));
     console.log(`   ${m.web_url}`);
   };
+  // pr bypass <iid> --motivo "...": MR bloqueado por una politica de aprobacion que la cuenta puede saltar.
+  // No hay API: guia al agente en el navegador (ver lib/politicas-mr.js). El motivo lo da la persona.
+  async function cmdPrBypass(iid, argv = []) {
+    const i = argv.indexOf('--motivo');
+    const motivo = i >= 0 ? String(argv[i + 1] || '').trim() : '';
+    const mal = POL.motivoValido(motivo);
+    if (mal) { console.log(`No preparo el bypass: ${mal}`); process.exit(1); }
+    const e = await estadoPr(iid);
+    if (!e) { console.log(`No encuentro la peticion !${iid}.`); process.exit(1); }
+    const b = POL.bloqueoPorPolitica(e.mr, e.reglas);
+    if (!b) { console.log(`!${iid} no esta bloqueada por ninguna politica de aprobacion: no hay nada que saltar.`); pintarPr(e); return; }
+    console.log(POL.instrucciones({ url: e.mr.web_url, iid, b, motivo }).join('\n'));
+  }
   async function cmdPrVer(iid) {
     const e = await estadoPr(iid);
     if (!e) { console.log(`No encuentro la peticion !${iid}.`); process.exit(1); }
@@ -214,5 +230,5 @@ module.exports = function (g) {
     return { ok: true, sha, ...(await normalizarPipeline((Array.isArray(r.body) && r.body[0]) || null)) };
   }
 
-  return { cmdRenombrar, cmdProteger, cmdExigirPipeline, cmdReglasPush, cmdBloquearMr, cmdPrVer, cmdPrAprobar, cmdPrMergear, integrarPorPeticion, estadoCi, estadoCiCommit };
+  return { cmdRenombrar, cmdProteger, cmdExigirPipeline, cmdReglasPush, cmdBloquearMr, cmdPrVer, cmdPrAprobar, cmdPrMergear, cmdPrBypass, integrarPorPeticion, estadoCi, estadoCiCommit };
 };
