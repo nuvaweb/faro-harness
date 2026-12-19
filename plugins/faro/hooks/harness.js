@@ -4546,7 +4546,7 @@ function avisosTareasDeCache() {
   if (!c) return [];
   const out = [];
   if ((c.hechasSinCerrar || []).length) out.push(`${c.hechasSinCerrar.length} tarea(s) HECHAS sin cerrar (su PR ya esta integrado): ${c.hechasSinCerrar.map((n) => `#${n}`).join(', ')} — cierralas con 'harness.js cerrar-tarea <N>' (las del Backlog, muevelas antes a su fase); en adelante, 'Closes #N' en el PR.`);
-  if ((c.mencionadas || []).length) out.push(`${c.mencionadas.length} tarea(s) LISTAS PARA CERRAR (PR integrado que las cita con Refs y ninguno abierto): ${c.mencionadas.map((n) => `#${n}`).join(', ')} — si estan hechas, 'harness.js cerrar-tarea <N>'; en adelante, 'Closes #N' en el PR.`);
+  if ((c.mencionadas || []).length) out.push(`${c.mencionadas.length} tarea(s) CITADAS por un PR integrado sin cerrarlas: ${c.mencionadas.map((n) => `#${n}`).join(', ')} — una mencion no dice que esten hechas: revisalas. Si lo estan, 'harness.js cerrar-tarea <N>'; si siguen pendientes, deja un comentario en la tarea y el aviso no vuelve.`);
   // BANDEJA DE ENTRADA (#84): sin hito no es un fallo, es lo pendiente de triar (lo que llega de fuera).
   if ((c.bandeja || []).length) out.push(`${c.bandeja.length} en la BANDEJA DE ENTRADA sin triar (sin hito o 'reporte'): ${c.bandeja.slice(0, 8).map((n) => `#${n}`).join(', ')}${c.bandeja.length > 8 ? '…' : ''} — /faro:triaje (lista: harness.js triaje --bandeja).`);
   if ((c.sinEvidencia || []).length) out.push(`${c.sinEvidencia.length} tarea(s) cerradas SIN evidencia (ningun PR integrado las referencia): ${c.sinEvidencia.map((n) => `#${n}`).join(', ')} — confirma que se hicieron, o reabrelas.`);

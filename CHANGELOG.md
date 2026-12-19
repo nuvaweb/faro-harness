@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## 3.19.1 — 2026-12-19
+
+### Corregido
+
+- **El aviso de tareas citadas ya no dice «listas para cerrar».** Una tarea que un PR integrado solo cita (sin
+  `Closes`) puede seguir pendiente: el aviso pide revisarla y deja de salir en cuanto la tarea tiene actividad posterior
+  a ese PR (un comentario basta). Antes se repetía en cada `validate` aunque la tarea siguiera abierta a propósito.
+
 ## 3.19.0 — 2026-12-19
 
 ### Corregido
