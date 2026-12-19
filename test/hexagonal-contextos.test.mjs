@@ -127,11 +127,56 @@ test('un <tech> declarado en allowed no cuenta como producto', () => {
 
 // ---------- sin contextos ----------
 
-test('hexagonal plana sin contextos: error de declaración que bloquea', () => {
+test('hexagonal plana sin contextos: se sugiere partir por contextos con un aviso, no bloquea', () => {
   const d = HX.leerDeclaracion('## Hexagonal\n- domain: src/domain/\n- adapters: src/adapters/\n- entrypoints: src/index.ts\n');
+  const r = HX.comprobar(d, fich({ 'src/domain/a.ts': 'export const a = 1;' }), { version: '99.0.0' });
+  assert.deepStrictEqual(r.errores, []);
+  assert.strictEqual(r.conforme, true);
+  assert.ok(r.avisos.some((e) => /sin bounded contexts/.test(e) && /hexagonal --plan/.test(e) && /mode: incremental/.test(e)), JSON.stringify(r.avisos));
+});
+
+test('mode: incremental deja constancia de la migración en curso', () => {
+  const d = HX.leerDeclaracion('## Hexagonal\n- mode: incremental — por capas mientras migramos\n- domain: src/domain/\n- adapters: src/adapters/\n');
+  assert.strictEqual(d.modo, 'incremental');
   const r = HX.comprobar(d, fich({ 'src/domain/a.ts': 'export const a = 1;' }));
-  assert.strictEqual(r.conforme, false);
-  assert.ok(r.errores.some((e) => /sin bounded contexts/.test(e) && /hexagonal --plan/.test(e)), JSON.stringify(r.errores));
+  assert.deepStrictEqual(r.errores, []);
+  assert.ok(r.avisos.some((e) => /migración declarada en curso/.test(e)), JSON.stringify(r.avisos));
+});
+
+test('un modo desconocido es un error de declaración', () => {
+  const d = HX.leerDeclaracion('## Hexagonal\n- mode: a-medias\n- domain: src/*/domain/\n');
+  assert.ok(d.errores.some((e) => /modo desconocido/.test(e)), JSON.stringify(d.errores));
+});
+
+// ---------- trinquete: solo bloquea lo que añade la rama ----------
+
+test('trinquete: lo que ya estaba en la base es heredado; lo añadido, nuevo (sin mirar la línea)', () => {
+  const v = (rel, linea, regla = 'domain → adapters', detalle = 'x') => ({ rel, linea, regla, detalle });
+  const base = { violaciones: [v('a.ts', 3)], errores: ['decl vieja'] };
+  const actual = { violaciones: [v('a.ts', 9), v('a.ts', 12), v('b.ts', 1)], errores: ['decl vieja', 'decl nueva'] };
+  const t = HX.trinquete(actual, base);
+  assert.deepStrictEqual(t.violacionesHeredadas.map((x) => x.linea), [9]);
+  assert.deepStrictEqual(t.violaciones.map((x) => `${x.rel}:${x.linea}`), ['a.ts:12', 'b.ts:1']);
+  assert.deepStrictEqual(t.errores, ['decl nueva']);
+  assert.deepStrictEqual(t.erroresHeredados, ['decl vieja']);
+});
+
+test('trinquete: sin base (o la base no declaraba) todo es nuevo', () => {
+  const actual = { violaciones: [{ rel: 'a.ts', linea: 1, regla: 'r', detalle: 'd' }], errores: ['e'] };
+  const t = HX.trinquete(actual, null);
+  assert.strictEqual(t.violaciones.length, 1);
+  assert.deepStrictEqual(t.errores, ['e']);
+});
+
+// ---------- aviso previo antes de que una regla pase a bloquear ----------
+
+test('una regla en transición avisa hasta su versión y bloquea desde ella', () => {
+  const esc = { 'regla-x': { desde: '3.20.0' } };
+  assert.strictEqual(HX.reglaBloquea('regla-x', '3.19.4', esc), false);
+  assert.strictEqual(HX.reglaBloquea('regla-x', '3.20.0', esc), true);
+  assert.strictEqual(HX.reglaBloquea('regla-y', '3.19.0', esc), true);
+  assert.match(HX.avisoPrevio('regla-x', esc), /bloqueará desde faro 3\.20\.0/);
+  assert.strictEqual(HX.versionMenor('3.9.0', '3.10.0'), true);
 });
 
 test('hexagonal plana en un paquete de contexto: correcta', () => {

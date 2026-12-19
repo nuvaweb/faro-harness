@@ -5,6 +5,22 @@
 # Solo Linux en los runners compartidos de gitlab.com. Windows y macOS los cubren los desarrolladores
 # en local (el equipo mezcla los tres): un job de Windows/macOS que no tenga runner disponible en el plan
 # se queda "pending" para siempre y bloquea la MR, que es peor que no tenerlo.
+# Ahorro de minutos (como el CI que genera faro, lib/ci-ahorro.js): un commit nuevo en el MR cancela el
+# pipeline superado (en main nunca) y en un MR en borrador el job queda manual. Manual y no «never»: quitar
+# el borrador no lanza pipeline, y uno verde con el job saltado dejaria fusionar sin tests ('pr listo'
+# lanza uno nuevo del MR al quitar el borrador).
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      auto_cancel:
+        on_new_commit: interruptible
+    - if: $CI_COMMIT_BRANCH == "main"
+      auto_cancel:
+        on_new_commit: none
+default:
+  interruptible: true
+  timeout: 30m
+
 stages: [test]
 
 test:linux:
@@ -21,5 +37,7 @@ test:linux:
   script:
     - npm test
   rules:
+    - if: $CI_MERGE_REQUEST_DRAFT == "true"
+      when: manual
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     - if: $CI_COMMIT_BRANCH == "main"

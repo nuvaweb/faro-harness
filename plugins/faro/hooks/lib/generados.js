@@ -59,4 +59,4 @@ function depurar(root, rels, fs, path) {
     && !(/\.d\.[cm]?ts$/i.test(rel) && dtsGenerado(path.join(root, rel), fs)));
 }
 
-module.exports = { excluidoPorRuta, depurar, ignoradosPorGit, CARPETAS, NOMBRES };
+module.exports = { excluidoPorRuta, depurar, ignoradosPorGit, CARPETAS, NOMBRES, CABECERA_GENERADA };

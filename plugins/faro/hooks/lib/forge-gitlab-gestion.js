@@ -239,10 +239,22 @@ module.exports = function (g) {
     if (!mr) return { ok: false, msg: `la rama '${rama}' no tiene peticion abierta (abrela con 'pr crear')` };
     const titulo = String(mr.title || '').replace(PREFIJO_BORRADOR, '');
     const base = { numero: mr.iid, url: mr.web_url, titulo };
-    if (!(mr.draft || mr.work_in_progress) && titulo === mr.title) return { ok: true, yaListo: true, ...base };
+    if (!(mr.draft || mr.work_in_progress) && titulo === mr.title) {
+      // Ya lista (p. ej. borrador quitado en la web): si su ultimo pipeline sigue con los jobs en manual, se relanza.
+      const u = await api(`projects/${pid()}/merge_requests/${mr.iid}/pipelines?per_page=1`);
+      const ult = u.ok && Array.isArray(u.body) ? u.body[0] : null;
+      return { ok: true, yaListo: true, ...base, ...(ult && PIPELINE_ATASCADO.includes(ult.status) ? await lanzarPipeline(mr.iid) : {}) };
+    }
     const r = await api(`projects/${pid()}/merge_requests/${mr.iid}`, { method: 'PUT', body: { title: titulo } });
     if (!r.ok) return { ok: false, msg: (r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200))) || `HTTP ${r.status}` };
-    return { ok: true, yaListo: false, ...base };
+    return { ok: true, yaListo: false, ...base, ...(await lanzarPipeline(mr.iid)) };
+  }
+  // Quitar el borrador NO lanza pipeline en GitLab: el del borrador se queda con los jobs manuales (ver
+  // lib/ci-ahorro.js) y el MR bloqueado. Se pide uno nuevo del MR, ya sin borrador. Si falla, se avisa.
+  const PIPELINE_ATASCADO = ['manual', 'blocked'];
+  async function lanzarPipeline(iid) {
+    const p = await api(`projects/${pid()}/merge_requests/${iid}/pipelines`, { method: 'POST' });
+    return p.ok ? { pipeline: (p.body && p.body.web_url) || true } : { pipelineError: (p.body && p.body.message) || `HTTP ${p.status}` };
   }
 
   return { marcarListo, cmdHito, cmdTiempo, cmdEnlazar, syncHitos, opcionesTarea, trasCrearTarea, tiempoPorHito, tituloFase, hitos, buscarHito, crearHito };

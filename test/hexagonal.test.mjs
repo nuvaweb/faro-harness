@@ -258,7 +258,8 @@ test('comando: --plan propone la seccion sin tocar el arbol de trabajo', () => {
 });
 
 test('validate --gates: con la hexagonal declarada y una violacion, error [hexagonal]', () => {
-  const r = run(repoCon(VIOLA), 'validate', '--gates');
+  // La rama trae la declaracion y la violacion: es nueva frente a main.
+  const r = run(ramaSobre(repoCon({ 'src/x.ts': 'export const x = 1;\n' }), VIOLA), 'validate', '--gates');
   assert.notStrictEqual(r.status, 0, r.stdout);
   assert.match(bloqueantes(r.stdout), /\[hexagonal\]/);
 });
@@ -271,6 +272,33 @@ test('validate: con codigo y sin seccion, aviso [hexagonal] que no tumba', () =>
   const r = run(dir, 'validate');
   assert.doesNotMatch(bloqueantes(r.stdout), /\[hexagonal\]/);
   assert.match(r.stdout, /\[hexagonal\][^\n]*hexagonal --plan/);
+});
+
+// Trinquete en validate: la deuda que ya estaba en la principal avisa; lo que añade la rama bloquea.
+function ramaSobre(dir, ficheros) {
+  const git = (...a) => spawnSync('git', a, { cwd: dir, encoding: 'utf8' });
+  git('branch', '-M', 'main');
+  git('checkout', '-q', '-b', 'feat/1-algo');
+  for (const [rel, txt] of Object.entries(ficheros)) {
+    fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), txt);
+  }
+  git('add', '-A');
+  git('commit', '-q', '-m', 'cambio');
+  return dir;
+}
+
+test('validate --gates: una rama que no toca la arquitectura no se bloquea por la deuda de main', () => {
+  const dir = ramaSobre(repoCon(VIOLA), { 'src/orders/domain/otra.ts': 'export const otra = 1;\n' });
+  const r = run(dir, 'validate', '--gates');
+  assert.doesNotMatch(bloqueantes(r.stdout), /\[hexagonal\]/, r.stdout);
+  assert.match(r.stdout, /\[hexagonal\][^\n]*deuda heredada de/);
+});
+
+test('validate --gates: una violación nueva en la rama bloquea', () => {
+  const dir = ramaSobre(repoCon(VIOLA), { 'src/orders/domain/peor.ts': "import { save } from '../adapters/memory/repo.ts';\n" });
+  const r = run(dir, 'validate', '--gates');
+  assert.match(bloqueantes(r.stdout), /\[hexagonal\][^\n]*1 violación\(es\) nueva\(s\)[^\n]*peor\.ts/, r.stdout);
 });
 
 test('validate: repo documental sin ARCHITECTURE.md no dice nada de la hexagonal', () => {

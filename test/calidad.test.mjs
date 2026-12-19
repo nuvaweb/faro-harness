@@ -178,3 +178,17 @@ test('harness.js calidad sin Python: lo dice y sale con 0 (en local informa, nun
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout + r.stderr, /Python 3\.11/);
 });
+
+// La marca de generado va en la COPIA del proyecto (.faro/calidad.py), no en la fuente del plugin: si la
+// llevara la fuente, validate tomaba hooks/lib/calidad.py por un generado versionado que rompe los MR.
+test('calidad.py: la fuente no se marca como generada; la copia del CI sí', () => {
+  const Q = require(path.join(HOOKS, 'lib', 'calidad-ci.js'));
+  const G = require(path.join(HOOKS, 'lib', 'generados-ci.js'));
+  assert.deepStrictEqual(G.generadosVersionados(RAIZ).filter((r) => r.endsWith('calidad.py')), []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-calidad-copia-'));
+  spawnSync('git', ['init', '-q'], { cwd: dir });
+  fs.mkdirSync(path.join(dir, '.faro'));
+  fs.writeFileSync(path.join(dir, '.faro', 'calidad.py'), Q.contenidoScript(fs.readFileSync(SCRIPT, 'utf8')));
+  spawnSync('git', ['add', '.'], { cwd: dir });
+  assert.deepStrictEqual(G.generadosVersionados(dir), ['.faro/calidad.py']);
+});

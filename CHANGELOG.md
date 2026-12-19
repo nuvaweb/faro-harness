@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+## 3.19.0 — 2026-12-19
+
+### Corregido
+
+- **El gate hexagonal ya no bloquea a quien no ha roto la arquitectura.** En la 3.18.0, `validate --gates` fallaba en
+  cualquier MR de un repo con deuda hexagonal ya declarada, aunque el cambio no tocara el diseño. Decisión:
+  `faro/gestion/decisions/2026-12-19-hexagonal-trinquete-y-aviso-previo.md`.
+  - **Trinquete contra main** (como la línea base de PHPStan o detekt): solo bloquea lo que añade la rama, es decir, las
+    violaciones o los errores de declaración nuevos. Lo que ya estaba en main sale como aviso («deuda heredada»). La base
+    es `FARO_BASE` (GitHub), `CI_MERGE_REQUEST_DIFF_BASE_SHA` (GitLab) o el merge-base con la principal. También se
+    puede fijar con `FARO_BASE_HEXAGONAL`.
+  - **«Sin bounded contexts» vuelve a ser un aviso** y no bloquea. Sigue saliendo en cada `validate` y sugiere agrupar
+    el código por contexto de negocio, con el plan de `harness.js hexagonal --plan`.
+- **CI de GitLab: el job `gates` trae el commit base del MR** (`git fetch --depth=1` de
+  `CI_MERGE_REQUEST_DIFF_BASE_SHA`, solo si falta). GitLab clona el MR con 20 commits y, en una rama más larga, sin esa
+  base el trinquete contaba la deuda heredada como nueva, y el salto de documentación y los tests enfocados corrían
+  todo. No clona toda la historia; si el fetch falla, sigue como antes.
+- **`pr listo` en GitLab lanza un pipeline nuevo del MR.** Quitar el borrador no lanza pipeline en GitLab: el del
+  borrador se quedaba con los jobs en manual y el MR bloqueado. Si el MR ya estaba listo (borrador quitado en la web) y
+  su último pipeline sigue en manual, también lo relanza.
+- **`validate` ya no toma `hooks/lib/calidad.py` por un fichero generado.** La marca «generado, no editar» iba en la
+  fuente del plugin; ahora va solo en la copia `.faro/calidad.py` que `harness.js ci` deja en cada proyecto.
+- **El `.gitlab-ci.yml` del motor** cancela el pipeline superado del MR y deja el job en manual en los borradores,
+  como el CI que genera faro.
+
+### Añadido
+
+- **`pr bypass <n> --motivo "..."` (GitLab):** un MR bloqueado por una política de aprobación (licencias, hallazgos
+  de seguridad) se puede saltar si la cuenta tiene excepción en esa política. GitLab solo lo permite desde la web del
+  MR, así que el harness guía al agente en Chrome: abre el MR y aplica el bypass con el motivo de la persona, que queda
+  registrado. Que aparezca el botón es la autorización; si no aparece, para. `pr ver` marca el bloqueo con ⛔.
+- **`- mode: incremental`** en la sección `## Hexagonal`: declara que la migración a bounded contexts está en curso.
+  Un modo desconocido es un error de declaración (`modo:` se lee como clave en español).
+- **Aviso previo de reglas**: una regla que pase de aviso a bloqueo avisará al menos una versión antes, diciendo desde
+  qué versión bloqueará (`ESCALADAS` en `lib/hexagonal.js`). Hoy no hay ninguna regla en transición.
+
 ## 3.18.0 — 2026-12-16
 
 ### Añadido

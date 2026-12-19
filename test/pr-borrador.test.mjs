@@ -137,3 +137,35 @@ test('ESTADO.md al dia en cada PR (#115): pr crear y pr listo lo sincronizan con
   // El commit de ESTADO.md lleva solo ESTADO.md, aunque haya otras cosas preparadas.
   assert.match(src, /chore\(estado\): sincronizado con la forja[^\n]*'--', ESTADO_FILE\)/);
 });
+
+// Quitar el borrador en GitLab NO lanza pipeline: el del borrador se queda con los jobs en manual y el MR
+// bloqueado. marcarListo lanza uno nuevo del MR (ya sin borrador, con los jobs normales).
+test('GitLab: marcarListo lanza un pipeline nuevo del MR al quitar el borrador', async () => {
+  const a = await gitlab();
+  let mr = { iid: 4, web_url: 'u', title: 'Draft: fix: w', draft: true };
+  const ll = apiFalsa('https://gitlab.com/api/v4/', [
+    [/^projects\/g%2Fp\/merge_requests\?state=opened/, 'GET', () => ({ status: 200, body: [mr] })],
+    [/^projects\/g%2Fp\/merge_requests\/4$/, 'PUT', (b) => { mr = { ...mr, title: b.title, draft: false }; return { status: 200, body: mr }; }],
+    [/^projects\/g%2Fp\/merge_requests\/4\/pipelines$/, 'POST', () => ({ status: 201, body: { id: 99, web_url: 'p99' } })],
+  ]);
+  const r = await a.marcarListo('fix/4-w');
+  assert.ok(r.ok && !r.yaListo && r.pipeline === 'p99', JSON.stringify(r));
+  assert.strictEqual(ll.filter((l) => l.metodo === 'POST').length, 1);
+});
+
+test('GitLab: ya lista pero con el pipeline en manual (borrador quitado a mano) → lo relanza; si no, nada', async () => {
+  const a = await gitlab();
+  const mr = { iid: 5, web_url: 'u', title: 'fix: v', draft: false };
+  let estado = 'manual';
+  const ll = apiFalsa('https://gitlab.com/api/v4/', [
+    [/^projects\/g%2Fp\/merge_requests\?state=opened/, 'GET', () => ({ status: 200, body: [mr] })],
+    [/^projects\/g%2Fp\/merge_requests\/5\/pipelines\?per_page=1$/, 'GET', () => ({ status: 200, body: [{ id: 1, status: estado }] })],
+    [/^projects\/g%2Fp\/merge_requests\/5\/pipelines$/, 'POST', () => ({ status: 201, body: { id: 2, web_url: 'p2' } })],
+  ]);
+  const r = await a.marcarListo('fix/5-v');
+  assert.ok(r.ok && r.yaListo && r.pipeline === 'p2', JSON.stringify(r));
+  estado = 'success';
+  const r2 = await a.marcarListo('fix/5-v');
+  assert.ok(r2.ok && r2.yaListo && !r2.pipeline);
+  assert.strictEqual(ll.filter((l) => l.metodo === 'POST').length, 1);
+});
