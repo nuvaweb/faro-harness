@@ -273,7 +273,8 @@
           "plugins/faro/hooks/lib/monorepo-gestion.js",
           "plugins/faro/hooks/lib/monorepo-importar.js",
           "plugins/faro/hooks/lib/monorepo-plan.js",
-          "plugins/faro/hooks/lib/app-nueva.js"
+          "plugins/faro/hooks/lib/app-nueva.js",
+          "plugins/faro/hooks/lib/subida.js"
         ],
         "tests": [
           "test/generados-ci.test.mjs",
@@ -305,7 +306,9 @@
           "test/monorepo-plan.test.mjs",
           "test/monorepo-skill.test.mjs",
           "test/app-nueva.test.mjs",
-          "test/validate-rapido.test.mjs"
+          "test/validate-rapido.test.mjs",
+          "test/ci-estandares.test.mjs",
+          "test/subida.test.mjs"
         ],
         "lento": [
           "test/gates-por-app.test.mjs",

@@ -88,3 +88,15 @@ test('GitHub: push filtrado a main tras un pull_request con types y comentarios 
   const wf = 'name: ci\r\non:\r\n  pull_request:\r\n    # comentario\r\n    types: [opened, synchronize]\r\n  merge_group:\r\n  push:\r\n    branches: [main]\r\n  workflow_dispatch:\r\njobs:\r\n  t:\r\n    runs-on: ubuntu-latest\r\n    steps:\r\n      - run: gitleaks git .\r\n';
   assert.deepStrictEqual(CA.avisos(repo({ '.github/workflows/ci.yml': wf })).filter((a) => /duplicad/i.test(a)), []);
 });
+
+// Cadena de suministro: el job de secretos no ejecuta nada sin fijar por contenido y no tiene credenciales.
+test('job secretos: imagen por digest, tarball con SHA256 comprobado, solo lectura y sin credenciales', () => {
+  const gl = CA.jobSecretosGitlab([]).join('\n');
+  assert.match(gl, /gitleaks:v[\d.]+@sha256:[0-9a-f]{64}/);
+  const gh = CA.jobSecretosGithub('actions/checkout@v7').join('\n');
+  assert.match(gh, /echo '[0-9a-f]{64}  \/tmp\/gitleaks\.tgz' \| sha256sum -c -/);
+  assert.ok(gh.indexOf('sha256sum -c') < gh.indexOf('tar -xzf'), 'se comprueba ANTES de extraer');
+  assert.match(gh, /permissions:\n      contents: read/);
+  assert.match(gh, /persist-credentials: false/);
+  assert.ok(!/\| tar/.test(gh), 'nada de curl | tar');
+});

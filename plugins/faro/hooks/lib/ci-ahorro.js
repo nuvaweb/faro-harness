@@ -169,17 +169,23 @@ function avisos(root, { borrador = false } = {}) {
 // Job de SECRETOS del CI generado: gitleaks (version fijada) sobre los commits del MR/PR o del push, sin
 // instalar el proyecto. Complementa el escaneo local previo al commit, que se salta con --no-verify.
 const GITLEAKS = '8.30.1';
+// Fijados por contenido, no por etiqueta (una etiqueta o un asset se pueden mover): digest de la imagen y SHA256
+// del tarball de la release, comprobados contra gitleaks_8.30.1_checksums.txt.
+const GITLEAKS_IMAGEN = 'ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f';
+const GITLEAKS_SHA256 = '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb';
 const ZEROS = '0000000000000000000000000000000000000000';
 function jobSecretosGitlab(reglas) {
   const rango = `if [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ]; then R="$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD"; elif [ -n "$CI_COMMIT_BEFORE_SHA" ] && [ "$CI_COMMIT_BEFORE_SHA" != "${ZEROS}" ]; then R="$CI_COMMIT_BEFORE_SHA..HEAD"; else R=""; fi; gitleaks git . --redact --no-banner \${R:+--log-opts="$R"}`;
-  return ['', 'secretos:', '  stage: gates', '  image:', `    name: ghcr.io/gitleaks/gitleaks:v${GITLEAKS}`, '    entrypoint: [""]',
+  return ['', 'secretos:', '  stage: gates', '  image:', `    name: ${GITLEAKS_IMAGEN}`, '    entrypoint: [""]',
     '  variables:', '    GIT_DEPTH: "0"', '  timeout: 10m', '  script:', `    - '${rango.replace(/'/g, "''")}'`, ...reglas];
 }
 function jobSecretosGithub(checkout) {
   const rango = "${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || github.event.before && github.event.before != '" + ZEROS + "' && format('{0}..{1}', github.event.before, github.sha) || '' }}";
-  return ['  secretos:', '    runs-on: ubuntu-latest', '    timeout-minutes: 10', '    steps:', `      - uses: ${checkout}`, '        with:', '          fetch-depth: 0',
+  return ['  secretos:', '    runs-on: ubuntu-latest', '    timeout-minutes: 10', '    permissions:', '      contents: read', '    steps:', `      - uses: ${checkout}`, '        with:', '          fetch-depth: 0', '          persist-credentials: false',
     '      - env:', `          RANGO: "${rango}"`, '        run: |',
-    `          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS}/gitleaks_${GITLEAKS}_linux_x64.tar.gz | tar -xz gitleaks`,
+    `          curl -sSfL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS}/gitleaks_${GITLEAKS}_linux_x64.tar.gz`,
+    `          echo '${GITLEAKS_SHA256}  /tmp/gitleaks.tgz' | sha256sum -c -`,
+    '          tar -xzf /tmp/gitleaks.tgz gitleaks',
     '          ./gitleaks git . --redact --no-banner ${RANGO:+--log-opts="$RANGO"}'];
 }
 
