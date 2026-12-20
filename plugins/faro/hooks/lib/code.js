@@ -290,9 +290,12 @@ module.exports = function codeModule(ROOT, ctx = {}) {
     return r;
   };
   // Un gate de package.json (typecheck|lint|test|build) de la app 'appId' en 'cwd'.
+  // Workers de test: la CPU repartida entre los pesados simultaneos del gobernador (lib/gobernador.js).
+  let workers;
+  const workersGates = () => workers || (workers = (() => { const G = require('./gobernador.js'); return G.workersPorPesado({ maxPesados: G.config(ROOT).maxPesados }); })());
   const gateNode = (nombre, script, o) => {
     const pm = pkgManager();
-    const c = CMD.comandoGate({ pm, nombre, script, cwd: o.cwd, env: process.env, maxWorkers: 2, relacionados: baseRelacionados() });
+    const c = CMD.comandoGate({ pm, nombre, script, cwd: o.cwd, env: process.env, maxWorkers: workersGates(), relacionados: baseRelacionados() });
     if (c && c.relacionados) usoRelacionados = c.relacionados;
     if (!c) return { status: 'skip', out: `script no válido: ${nombre}` };
     const r = correrPesado({

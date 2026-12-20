@@ -204,14 +204,16 @@ test('ci: un cambio solo de documentación sale en verde sin instalar (GitLab y 
 
 test('ci-ahorro: validate avisa de un CI que no cancela superados ni respeta borradores, y calla con el generado', () => {
   const A = createRequire(import.meta.url)(path.join(HOOKS, 'lib', 'ci-ahorro.js'));
-  assert.strictEqual(A.revisarGitlab('stages: [gates]\ngates:\n  script: [x]\n').length, 2);
+  assert.strictEqual(A.revisarGitlab('stages: [gates]\ngates:\n  script: [x]\n', { borrador: true }).length, 2);
+  assert.strictEqual(A.revisarGitlab('stages: [gates]\ngates:\n  script: [x]\n').length, 1, 'sin borrador (por defecto) la regla de borrador no se exige');
   const dir = repo('ci-ahorro-ok', 'git@gitlab.com:grupo/app.git', pkg({ test: 'vitest run' }));
   run([HARNESS, 'ci'], dir);
   assert.deepStrictEqual(A.avisos(dir), []);
   const gh = repo('ci-ahorro-gh', 'git@github.com:o/r.git', pkg({ test: 'vitest run' }));
   run([HARNESS, 'ci'], gh);
   assert.deepStrictEqual(A.avisos(gh), [], 'el workflow generado de GitHub ya cumple');
-  assert.strictEqual(A.revisarGithub('ci.yml', 'on:\n  pull_request:\njobs: {}\n').length, 2);
+  assert.strictEqual(A.revisarGithub('ci.yml', 'on:\n  pull_request:\njobs: {}\n', { borrador: true }).length, 2);
+  assert.strictEqual(A.revisarGithub('ci.yml', 'on:\n  pull_request:\njobs: {}\n').length, 1);
   assert.deepStrictEqual(A.revisarGithub('l.yml', 'on:\n  pull_request_target:\n'), [], 'solo cuenta pull_request');
 });
 

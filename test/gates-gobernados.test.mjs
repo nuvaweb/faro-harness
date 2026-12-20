@@ -57,7 +57,7 @@ const llamadas = (env) => {
   try { return fs.readFileSync(env.FAKE_LOG, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.t === 'ini').map((x) => ({ ...x, linea: `${x.nombre} ${x.args.join(' ')}`, app: path.basename(x.cwd) })); } catch { return []; }
 };
 
-test('los gates pasan por el ejecutor: vitest en run con 2 workers, el resto tal cual, el simulacro al publicar', () => {
+test('los gates pasan por el ejecutor: vitest en run con la CPU repartida entre pesados, el resto tal cual, el simulacro al publicar', () => {
   const dir = generar({ apps: 2, ficheros: 3, cambios: 1 }); const env = entorno();
   const r = harness(dir, env, 'gates', '--todas');
   assert.strictEqual(r.status, 0, r.out);
@@ -66,7 +66,8 @@ test('los gates pasan por el ejecutor: vitest en run con 2 workers, el resto tal
     const de = l.filter((x) => x.app === app).map((x) => x.linea);
     assert.ok(de.includes('pnpm run typecheck'), `${app}: ${de}`);
     assert.ok(de.includes('pnpm run lint'));
-    assert.ok(de.includes('pnpm exec vitest run --pool=forks --maxWorkers=2'), `vitest acotado: ${de}`);
+    const w = G.workersPorPesado({ maxPesados: G.config(dir, env).maxPesados, env });
+    assert.ok(de.includes(`pnpm exec vitest run --pool=forks --maxWorkers=${w}`), `vitest con la CPU repartida (${w}): ${de}`);
     assert.ok(de.includes('pnpm run build'));
     assert.ok(de.includes('npx wrangler deploy --dry-run'), 'al publicar (--todas) el simulacro corre');
   }

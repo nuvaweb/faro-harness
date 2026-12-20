@@ -397,7 +397,6 @@ const SECCIONES_ADR = [
 ];
 // Las 5 opcionales de MADR: no se exigen, pero la plantilla las deja preparadas para que quien
 // quiera profundizar tenga el sitio hecho y no se invente un formato propio.
-const SECCIONES_ADR_OPCIONALES = ['Decision drivers', 'Confirmacion', 'Pros y contras de las opciones', 'Mas informacion'];
 
 // Un encabezado sin nada debajo no es una seccion: es el mismo fallo silencioso del fuera de alcance.
 function tieneContenido(texto, re) {
@@ -602,5 +601,5 @@ module.exports = {
   fueraDeAlcance, faltaFueraDeAlcance,
   seccionesQueFaltan, completoParaJuzgar, adrIncompleto, preguntasADR, criterioDelRepo,
   contextoDelReporte, tipoDeReporte, senalesDelIssue, alcanceDeclarado,
-  SECCIONES_ADR, SECCIONES_ADR_OPCIONALES,
+  SECCIONES_ADR,
 };

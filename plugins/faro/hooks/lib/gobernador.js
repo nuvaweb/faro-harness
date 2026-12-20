@@ -61,6 +61,14 @@ function config(root, env = process.env) {
   return { maxPesados, esperaS, memMinMB, memEsperaS, maxMemoriaMB };
 }
 
+// Workers de test por trabajo pesado: la CPU se reparte entre los pesados que pueden correr a la vez (uno
+// libre para el sistema). Un 2 fijo dejaba 4 de 12 nucleos en uso. Minimo 2, maximo 8; FARO_WORKERS lo fija.
+function workersPorPesado({ nucleos = (os.availableParallelism ? os.availableParallelism() : os.cpus().length), maxPesados = DEF.maxPesados, env = process.env } = {}) {
+  const fijo = entero(env.FARO_WORKERS, 1, 8);
+  if (fijo !== undefined) return fijo;
+  return Math.min(8, Math.max(2, Math.floor((nucleos - 1) / Math.max(1, maxPesados))));
+}
+
 // ───────────────────────── directorio privado ─────────────────────────
 const dirPesados = (env = process.env) => path.join(P.dirRegistro(env), 'pesados');
 const dirCache = (env = process.env) => path.join(P.dirRegistro(env), 'cache');
@@ -310,7 +318,7 @@ function cli(argv, { env = process.env, root, out = (t) => console.log(t), lista
   return 0;
 }
 
-module.exports = {
+module.exports = { workersPorPesado,
   DEF, config, marcarEspera, leerRecursosRepo, dirPesados, dirCache, preparar, leerSlots, intentar, adquirir, adquirirAsync, dormirSync,
   memoriaLibreMB, esperarMemoria, esperarMemoriaAsync, avisoSaturacion, cli, unaLinea,
 };

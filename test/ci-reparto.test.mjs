@@ -88,3 +88,47 @@ test('avisos() incluye la revision del reparto (sale en validate como [ci])', ()
   const d = repo({ ...MONO, '.gitlab-ci.yml': 'tests:\n  script:\n    - pnpm turbo run test -- --shard=1/2\n' });
   assert.ok(CA.avisos(d).some((a) => /--shard/.test(a)));
 });
+
+// Que los tests hagan menos trabajo: en un monorepo con turbo, solo los paquetes afectados; y vitest
+// con los workers limitados en CI (turbo corre varios paquetes a la vez y cada vitest abre nucleos-1).
+const afect = (avisos) => avisos.filter((a) => /afectados/i.test(a));
+const workers = (avisos) => avisos.filter((a) => /maxWorkers/.test(a));
+const TURBO = { ...MONO, 'turbo.json': '{"tasks":{"test":{}}}' };
+
+test('turbo corriendo los tests de todos los paquetes: sugiere --affected', () => {
+  const d = repo({ ...TURBO, '.gitlab-ci.yml': 'tests:\n  script:\n    - pnpm turbo run test\n' });
+  const a = afect(CA.revisarReparto(d));
+  assert.strictEqual(a.length, 1, a.join('\n'));
+  assert.match(a[0], /--affected/);
+  assert.match(a[0], /TURBO_SCM_BASE/, 'en GitLab hay que decirle a turbo la base del MR');
+  assert.match(a[0], /GIT_DEPTH/, 'con clon superficial turbo da todo por cambiado');
+});
+
+test('turbo ya filtrado por afectados: sin aviso', () => {
+  for (const ci of ['pnpm turbo run test --affected', 'pnpm turbo run test --filter="...[origin/main]"', 'npx turbo test --filter=...[$CI_MERGE_REQUEST_DIFF_BASE_SHA]']) {
+    const d = repo({ ...TURBO, '.gitlab-ci.yml': `tests:\n  script:\n    - ${ci}\n` });
+    assert.deepStrictEqual(afect(CA.revisarReparto(d)), [], ci);
+  }
+});
+
+test('sin turbo o sin monorepo: no se sugiere --affected', () => {
+  const d = repo({ ...MONO, '.gitlab-ci.yml': 'tests:\n  script:\n    - pnpm -r test\n' });
+  assert.deepStrictEqual(afect(CA.revisarReparto(d)), []);
+});
+
+test('vitest sin limite de workers en CI: aviso; con maxWorkers en CI o en la config, silencio', () => {
+  const ci = { '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: pnpm turbo run test --affected\n' };
+  const a = workers(CA.revisarReparto(repo({ ...TURBO, ...ci })));
+  assert.strictEqual(a.length, 1, a.join('\n'));
+  assert.deepStrictEqual(workers(CA.revisarReparto(repo({ ...TURBO, '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: pnpm turbo run test --affected -- --maxWorkers=2\n' }))), []);
+  assert.deepStrictEqual(workers(CA.revisarReparto(repo({ ...TURBO, ...ci, 'vitest.workspace.ts': 'export default { test: { maxWorkers: process.env.CI ? 2 : undefined } }' }))), []);
+  assert.deepStrictEqual(workers(CA.revisarReparto(repo({ ...TURBO, ...ci, 'packages/ui/vitest.config.ts': 'poolOptions: { threads: { maxThreads: 2 } }' }))), [], 'basta con que alguna config lo limite');
+  assert.deepStrictEqual(workers(CA.revisarReparto(repo({ ...TURBO, '.github/workflows/ci.yml': 'jobs:\n  t:\n    steps:\n      - run: pnpm turbo run test --affected --concurrency=2\n' }))), [], 'o turbo con poca concurrencia');
+});
+
+test('sin vitest (jest) o un solo paquete: no se habla de maxWorkers', () => {
+  const d = repo({ 'package.json': pkg('x', 'jest'), '.gitlab-ci.yml': 'tests:\n  script:\n    - npm test\n' });
+  assert.deepStrictEqual(workers(CA.revisarReparto(d)), []);
+  const uno = repo({ 'package.json': pkg('x', 'vitest run'), '.gitlab-ci.yml': 'tests:\n  script:\n    - npm test\n' });
+  assert.deepStrictEqual(workers(CA.revisarReparto(uno)), [], 'un solo vitest en su runner: nucleos-1 es lo correcto');
+});

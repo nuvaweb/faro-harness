@@ -2,6 +2,44 @@
 
 ## [Unreleased]
 
+## 3.21.0 — 2026-12-20
+
+### Añadido
+
+- **Aviso de CI o tests DEBILITADOS en `pr crear` y `pr listo`** (lib/subida.js). Detecta en el diff contra main
+  `|| true`, `allow_failure: true`, `continue-on-error: true`, `when: manual`, `--passWithNoTests`, `.skip`/`.only`,
+  supresiones (`eslint-disable`, `@ts-ignore`, `# noqa`, `nosemgrep`, `gitleaks:allow`), pasos de test, lint o
+  seguridad quitados del CI, umbrales de cobertura rebajados y tests borrados. Avisa, no bloquea.
+- **Aviso de tamaño**: más de 400 líneas (sin lockfiles, generados ni binarios) sugiere partir el cambio.
+- **`git push` a mano de un HEAD sin validar**: con las guardas activas, una nota (no bloquea) que propone
+  `harness.js pr crear`. `validate --gates` deja registrado el HEAD validado.
+- **Que los tests hagan menos trabajo** (validate y `harness.js ci`, en CI hechos a mano): en un monorepo con turbo
+  cuyo CI corre los tests de todos los paquetes, sugiere `turbo run test --affected` (en GitLab con
+  `TURBO_SCM_BASE`); y en un monorepo con vitest sin límite de workers en CI, `maxWorkers` en CI.
+- **Estándares de un CI de MR** (validate y `harness.js ci`, sobre el CI escrito a mano, también sus
+  `include: local` y los generadores de `.gitlab/`): avisa de pipelines DUPLICADOS (GitLab con rama y MR a la vez;
+  GitHub con `push` sin filtrar ramas y `pull_request`), de la caché de GitLab subida por todos los jobs (sin
+  `policy: pull`) y de un CI sin escaneo de secretos.
+- **Job `secretos` en el CI generado** (GitLab y GitHub): gitleaks 8.30.1 fijado, solo sobre los commits del MR o
+  del push, sin instalar el proyecto; corre también en borrador. Cubre lo que el hook local no cubre con `--no-verify`.
+- **Los gates locales reparten la CPU**: los workers de vitest son (núcleos − 1) / pesados simultáneos, entre 2 y 8
+  (antes, 2 fijos: en una máquina de 12 núcleos, 4 en uso). `FARO_WORKERS` lo fija.
+
+### Corregido
+
+- **`pr listo` en GitLab ya no lanza un segundo pipeline** si el push ya creó uno para ese mismo commit.
+
+### Cambiado
+
+- El aviso de «el CI no respeta los borradores» solo sale con `flujo.borrador: true` (desde 3.20.0 las peticiones
+  se abren listas).
+
+### Quitado
+
+- Código sin uso: `decidirConsolidar`, `decidirPublicar`, `modoValidacion` y `consultaCi` (lib/estado-ci.js, del
+  ciclo develop retirado) y la clave `validacion` del schema que solo ellos leían; `avisarDesajusteConLaForja`
+  (harness.js); los alias `ejecutarPesado`, `FICHERO_REL`, `DIR_REL` y `SECCIONES_ADR_OPCIONALES`.
+
 ## 3.20.0 — 2026-12-20
 
 ### Cambiado

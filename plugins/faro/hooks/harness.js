@@ -2435,7 +2435,16 @@ function cmdPreBash() {
       );
       return;
     }
-    if (!isNoWrite(branch)) return; // <tipo>/<slug>: flujo normal (main/master/develop ya tratados)
+    if (!isNoWrite(branch)) {
+      // <tipo>/<slug>: flujo normal. Un 'git push' manual con HEAD sin validar se AVISA (nunca se bloquea):
+      // con peticion abierta lanza un pipeline. La via que no gasta es 'pr crear' (valida, sube, la abre lista).
+      if (/\bpush\b/.test(cmd)) {
+        let sha = ''; try { sha = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim(); } catch { sha = ''; }
+        const av = subidaMod().avisoPush({ comando: cmd, rama: branch, validado: subidaMod().validado(root, sha) });
+        if (av) emit(av, 'PreToolUse');
+      }
+      return;
+    }
     // Repo objetivo DISTINTO al de la sesion en rama principal: mismo veto/confirmacion (generico, sin rol).
     if (root !== SESION) {
       if (gitCommitAny && !gitMergeAny) {
@@ -2823,7 +2832,7 @@ function cmdValidate() {
   estadoForjaDeCache().filter((w) => /desfasado|Sin responsable|Hitos sin|Documentos sin/.test(w)).forEach((w) => flowWarns.push(`[estado] ${w.replace(/^⚠ /, '')}`));
   // Worktrees de agentes (#251): sin .claude/worktrees/ en el .gitignore versionado aparecen como cambios sin seguimiento.
   // CI que gasta minutos de mas (cancelar superados, borradores): aviso, nunca bloquea.
-  try { ciAhorro().avisos(ROOT).forEach((w) => flowWarns.push(`[ci] ${w}`)); } catch { /* el aviso es opcional */ }
+  try { ciAhorro().avisos(ROOT, { borrador: CFG_FLUJO.borrador === true }).forEach((w) => flowWarns.push(`[ci] ${w}`)); } catch { /* el aviso es opcional */ }
   try { generadosCi().avisos(ROOT, RAMA_PRINCIPAL).forEach((w) => flowWarns.push(w)); } catch { /* el aviso es opcional */ }
   try { if (require('./lib/worktrees.js').gitignoreFalta(ROOT)) flowWarns.push('[worktrees] falta .claude/worktrees/ en el .gitignore: node harness.js worktrees --ignorar'); } catch { /* el aviso es opcional */ }
   // Claves del gestor que ya no se usan (#218): un aviso, nunca un fallo.
@@ -2927,6 +2936,9 @@ function cmdValidate() {
     process.stdout.write(`VALIDACION: ${errs.length} error(es)\n${errs.map((e) => `- ${e}`).join('\n')}\n${notaGates}${flowBlock}`);
     process.exit(1);
   }
+  // HEAD validado (lib/subida.js): con gates y el arbol limpio, lo validado es exactamente HEAD. El aviso de
+  // 'git push' manual (pre-bash) lo consulta: subir algo sin validar puede costar un pipeline rojo.
+  { const _o = opcionesGates(); if (_o.gates || _o.todas || _o.apps.length) { try { if (!git('status', '--porcelain')) subidaMod().registrar(ROOT, git('rev-parse', 'HEAD')); } catch { /* opcional */ } } }
   process.stdout.write(`VALIDACION OK: faseo, funcional, nombrado y frontmatter de specs en regla.\n${notaGates}${flowBlock}`);
 }
 
@@ -3627,6 +3639,7 @@ function iacGates(plan) {
 // Un job por herramienta (cada una con su imagen), en el mismo stage y con las mismas reglas que 'gates'.
 // En un MR en borrador quedan manuales (ver lib/ci-ahorro.js): no gastan minutos hasta que hace falta.
 const ciAhorro = () => require(path.join(__dirname, 'lib', 'ci-ahorro.js'));
+const subidaMod = () => require(path.join(__dirname, 'lib', 'subida.js'));
 const GITLAB_REGLAS = ciAhorro().reglasGitlab(RAMA_PRINCIPAL);
 // CACHE en GitLab (#18): una entrada = forma de mapa (la de siempre); varias = lista. La de dependencias va
 // por lockfile; la de tareas (Turborepo/Nx) por rama, con la de la rama principal de respaldo.
@@ -3722,6 +3735,8 @@ function gitlabCiYaml(plan, gates, iac) {
     ...gitlabIacJobs(plan, iac),
     ...generadosCi().jobGitlab(ROOT, plan, RAMA_PRINCIPAL),
     ...calidadCi().jobGitlab(),
+    // Secretos: corre tambien en borrador (es barato y lo que se publica ya esta en la forja).
+    ...ciAhorro().jobSecretosGitlab(GITLAB_REGLAS.filter((l, k, a) => !l.includes('CI_MERGE_REQUEST_DRAFT') && !(l.includes('when: manual') && a[k - 1].includes('CI_MERGE_REQUEST_DRAFT')))),
     '',
   ].join('\n');
 }
@@ -3851,6 +3866,7 @@ function githubCiYaml(plan, gates, iac) {
   }
   lines.push(...generadosCi().jobGithub(ROOT, plan, RAMA_PRINCIPAL, ACCION_CHECKOUT, ymlValor));
   lines.push(...calidadCi().jobGithub(ACCION_CHECKOUT));
+  lines.push(...ciAhorro().jobSecretosGithub(ACCION_CHECKOUT));
   lines.push('');
   return lines.join('\n');
 }
@@ -4023,6 +4039,7 @@ async function cmdPrCrear(m) {
   if (!borrador) exigirArbolLimpioYAlDia('No abro la peticion');
   await sincronizarEstadoEnRama(m);
   if (!borrador) validarAntesDelCi('No abro la peticion', a);
+  avisosDeSubida(base);
   // UNA RAMA -> UN PR -> UNA ISSUE: ni segunda peticion para la misma rama ni una que cierre varias.
   {
     let prAbierto = null;
@@ -4161,6 +4178,23 @@ function validarAntesDelCi(no, a) {
   if (v.status !== 0) { console.log(`${no}: la validacion local falla. Arreglalo en local (gratis) y repite; en el CI costaria un pipeline.`); process.exit(1); }
 }
 
+// Avisos antes de subir (lib/subida.js), NUNCA bloquean: CI debilitado por el agente («CI gaming»: '|| true',
+// allow_failure, tests saltados o borrados, umbrales bajados, pasos quitados) y peticion demasiado grande.
+function avisosDeSubida(base) {
+  try {
+    const S = subidaMod(); const rango = `origin/${base}...HEAD`;
+    const borrados = git('diff', '--name-only', '--diff-filter=D', rango).split(/\r?\n/).filter(Boolean);
+    const av = S.ciDebilitado(S.parsearDiff(git('diff', '-U0', '--no-color', '--diff-filter=AMR', rango)), borrados);
+    if (av.length) {
+      console.log(`⚠ El cambio DEBILITA el CI o los tests (${av.length}): justificalo en la peticion o deshazlo.`);
+      for (const x of av.slice(0, 12)) console.log(`   - ${x}`);
+      if (av.length > 12) console.log(`   … y ${av.length - 12} mas.`);
+    }
+    const t = S.avisoTamano(S.tamano(git('diff', '--numstat', '-M', rango)), 400);
+    if (t) console.log(`⚠ ${t}`);
+  } catch { /* los avisos son opcionales */ }
+}
+
 // pr listo [--sin-validar] [--completo] — saca del borrador la peticion de la rama actual (solo para
 // las abiertas con --borrador o flujo.borrador: true; por defecto 'pr crear' ya la abre lista). Mismas
 // comprobaciones que 'pr crear': arbol limpio, al dia y validate --gates. Sube lo pendiente, la marca
@@ -4172,12 +4206,15 @@ async function cmdPrListo(m) {
   exigirArbolLimpioYAlDia('No la marco lista');
   await sincronizarEstadoEnRama(m);
   validarAntesDelCi('No la marco lista', a);
+  avisosDeSubida(RAMA_PRINCIPAL);
   const p = publicarRamaSiHaceFalta(head);
   if (!p.ok) { console.log(`No pude subir los commits: ${p.msg}`); process.exit(1); }
-  const r = await m.marcarListo(head);
+  let sha = ''; try { sha = git('rev-parse', 'HEAD'); } catch { sha = ''; }
+  const r = await m.marcarListo(head, { sha });
   if (r.sinToken) { console.log('SIN_TOKEN: conectate -> node .claude/hooks/harness.js auth'); process.exit(2); }
   if (!r.ok) { console.log(`No pude marcarla lista: ${r.msg}`); process.exit(1); }
   console.log(r.yaListo ? `ⓘ La peticion ya estaba lista: ${r.url}${p.publicada ? ' (commits nuevos subidos: el CI se relanza)' : ''}` : `✅ Lista para revisar: ${r.url}  ·  ahora corre el CI, una vez.`);
+  if (r.pipelineVivo) console.log(`  El push ya lanzo el pipeline de este HEAD: no se lanza otro${typeof r.pipelineVivo === 'string' ? ` (${r.pipelineVivo})` : ''}.`);
   if (r.pipeline) console.log(`  Pipeline nuevo lanzado (el del borrador tenia los jobs en manual)${typeof r.pipeline === 'string' ? `: ${r.pipeline}` : ''}.`);
   console.log(`  Sigue: harness.js pr estado ${numeroDePeticion(r)} --esperar`);
   if (r.pipelineError) console.log(`  ⚠ No pude lanzar el pipeline del MR (${r.pipelineError}): lanzalo desde el MR (Pipelines > Run pipeline) o sube un commit.`);
@@ -4777,15 +4814,6 @@ async function calcularDesajustes(gh) {
   // Se devuelven tambien los ESTADOS y las FASES, no solo los desajustes: el vigilante los compara
   // con lo que vio la ultima vez para poder explicar QUE PASO, no solo que algo no cuadra.
   return { desajustes: cl.desajustesDelFaseo(abiertas, estados), estados, fases: abiertas };
-}
-
-async function avisarDesajusteConLaForja(gh) {
-  const { desajustes } = await calcularDesajustes(gh);
-  if (!desajustes.length) return;
-  console.log(`\n⚠ ${ESTADO_FILE} y la forja NO dicen lo mismo (${desajustes.length}; no bloquea):`);
-  for (const d of desajustes.slice(0, 8)) console.log(`  - ${d}`);
-  if (desajustes.length > 8) console.log(`  (+${desajustes.length - 8} mas)`);
-  console.log(`  La forja manda: 'Closes #N' en el PR cierra la tarea al integrarse. Un [x] con la tarea abierta: cierrala (harness.js cerrar-tarea <N>) o desmarcala.`);
 }
 
 // CONTRATO (capa 2 de verificacion): ¿lo que el codigo EXPONE sigue siendo lo que el documento dice
