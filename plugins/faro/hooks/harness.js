@@ -14,7 +14,7 @@
 //                     INICIATIVA.md, revalida el faseo completo.
 //   stop-check     -> Stop: recuerda commitear documentacion pendiente (no bloquea).
 //   validate       -> CLI/CI: todas las validaciones; exit code != 0 si hay errores (gate de merge).
-//                     Los gates de codigo solo con --gates (afectadas; tests solo los relacionados, #107) | --completo (todos los tests de lo afectado: pr listo) | --todas | --app <id> (#167).
+//                     Los gates de codigo solo con --gates (afectadas; tests solo los relacionados, #107) | --completo (todos los tests de lo afectado) | --todas | --app <id> (#167).
 //   stats          -> CLI: estadisticas de conocimiento por usuario git (commits por area,
 //                     aprobaciones de specs, tareas por owner) + referente probable.
 //   status-line    -> statusLine de Claude Code: linea permanente con iniciativa, fase, rama y riesgos.
@@ -979,7 +979,7 @@ function responsabilidadLines() {
 function engineDirective() {
   return [
     `MODO MOTOR: este repo es la FUENTE del plugin faro (marketplace + plugins/faro). NO crear ${ESTADO_FILE} ni pedir onboarding: el gobierno de instancia aplica a los repos de TRABAJO, no al motor.`,
-    'Flujo de desarrollo (FUNDAMENTAL, tambien en el motor — igual que en los repos de trabajo): ISSUE primero (un fallo detectado se declara como bug: harness.js asignar-tarea ... --tipo bug) -> rama de cambio anclada, <tipo>/<N>-<slug> (harness.js rama <tipo> "<desc>" --issue <N>) -> TDD con `npm run test:afectados` como red de seguridad (solo los dominios que tocas; la suite completa `npm test` NO la lances: la corre el CI en el PR, salvo que el usuario la pida expresamente) -> bump de version en plugins/faro/.claude-plugin/plugin.json + entrada en CHANGELOG.md (sin bump, las caches de los usuarios NO se actualizan) -> PR a ' + RAMA_PRINCIPAL + ' (harness.js pr crear --titulo "<tipo>(<alcance>): <desc>" lo abre en BORRADOR: commits en local, sin push por paso; al acabar `harness.js pr listo` valida, la marca lista -UN pipeline- y activa el auto-merge; titulo Conventional: feat=minor, fix/perf/refactor=patch, "!" o BREAKING CHANGE=major, docs/chore/test no publican) -> el CI corre la suite completa y, al integrarse, publica tag + release (scripts/release-ci.js). Sin develop, sin consolidar, sin publicar a mano. NUNCA commit directo a ' + RAMA_PRINCIPAL + ' (el harness lo bloquea).',
+    'Flujo de desarrollo (FUNDAMENTAL, tambien en el motor — igual que en los repos de trabajo): ISSUE primero (un fallo detectado se declara como bug: harness.js asignar-tarea ... --tipo bug) -> rama de cambio anclada, <tipo>/<N>-<slug> (harness.js rama <tipo> "<desc>" --issue <N>) -> TDD con `npm run test:afectados` como red de seguridad (solo los dominios que tocas; la suite completa `npm test` NO la lances: la corre el CI en el PR, salvo que el usuario la pida expresamente) -> bump de version en plugins/faro/.claude-plugin/plugin.json + entrada en CHANGELOG.md (sin bump, las caches de los usuarios NO se actualizan) -> PR a ' + RAMA_PRINCIPAL + ' (harness.js pr crear --titulo "<tipo>(<alcance>): <desc>" se lanza cuando el trabajo YA esta validado en local: exige arbol limpio y al dia, corre validate --gates -tests de lo tocado, typecheck, lint-, sube, la abre LISTA -sin borrador, UN pipeline como comprobacion final- y activa el auto-merge; luego harness.js pr estado --esperar dice la fase del pipeline y el motivo -si una politica admite bypass se aplica ya, en Chrome con el motivo de la persona, y se sigue con otra tarea mientras va en cola-; commits en local, sin push por paso; titulo Conventional: feat=minor, fix/perf/refactor=patch, "!" o BREAKING CHANGE=major, docs/chore/test no publican) -> el CI corre la suite completa y, al integrarse, publica tag + release (scripts/release-ci.js). Sin develop, sin consolidar, sin publicar a mano. NUNCA commit directo a ' + RAMA_PRINCIPAL + ' (el harness lo bloquea).',
     'Coherencia a mantener al tocar el motor: harness.js ↔ hooks.json ↔ faro-schema.json ↔ skills/agentes que citan sus comandos.',
   ];
 }
@@ -2210,7 +2210,7 @@ function preBashPlataformaIssue(cmd) {
     motivo:
       `BLOQUEADO: ${usaGh ? 'el binario `gh`' : '`curl` contra api.github.com'} NO es la via. Puede no estar instalado y, si lo esta, usa una credencial DISTINTA a la del harness — el resultado depende de como tenga su maquina cada persona. ` +
       `Usa SIEMPRE \`${H} gh <ruta> [METODO] [json]\`, que YA lleva el token del harness (~/.faro.json). Ejemplos: ` +
-      `ver PRs -> \`${H} pr\` · abrir PR -> \`${H} pr crear --titulo "<tipo>: <desc>"\` (en borrador: el CI no corre) · lanzar el CI -> \`${H} pr listo\` (valida, la marca lista y activa el auto-merge) · tu rol -> \`${H} role\`. ` +
+      `ver PRs -> \`${H} pr\` · abrir PR -> \`${H} pr crear --titulo "<tipo>: <desc>"\` (cuando ya esta validado: valida, la abre lista y activa el auto-merge; el pipeline es la comprobacion final) · CI y motivo -> \`${H} pr estado --esperar\` · tu rol -> \`${H} role\`. ` +
       `Si responde SIN_TOKEN, la UNICA accion correcta es \`${H} auth\` (device-flow, codigo de 6 digitos) y reintentar. NUNCA pidas instalar \`gh\` ni un token a mano.`,
     alerta: '⛔ Usa `harness.js gh` (lleva el token), no el CLI de GitHub',
   };
@@ -2774,7 +2774,7 @@ function cmdValidate() {
     if (!_pidenGates) notaGates = 'Gates: no ejecutados (validate no los corre por defecto). Pídelos con `validate --gates` (apps afectadas), `--todas` o `--app <id>`; el CI corre la batería completa en cada PR.\n';
     const _gr = _pidenGates ? _cm.gateResults(_og) : [];
     if (_gr.alcance) notaGates = `Gates por app: ${_gr.alcance.resumen}\n`;
-    if (_gr.relacionados) notaGates += `Tests: solo los relacionados con el cambio desde ${_gr.relacionados.slice(0, 8)}, los fallidos primero y parando al primer rojo; \`pr listo\` corre todos los de lo afectado (validate --gates --completo).\n`;
+    if (_gr.relacionados) notaGates += `Tests: solo los relacionados con el cambio desde ${_gr.relacionados.slice(0, 8)}, los fallidos primero y parando al primer rojo; todos los de lo afectado: validate --gates --completo.\n`;
     for (const [name, r] of _gr) {
       if (r.status === 'fail' && r.timeout) errs.push(`[gates] ${name}: ${r.out.replace(/^tiempo agotado/, 'TIEMPO AGOTADO')}`);
       else if (r.status === 'fail') errs.push(`[gates] ${name}: FALLA\n${r.out.split('\n').slice(-8).map((l) => '    ' + l).join('\n')}`);
@@ -3953,10 +3953,15 @@ async function cmdPrCrear(m) {
   const tituloPedido = val('--titulo'); const cuerpo = val('--cuerpo') || '';
   const head = git('rev-parse', '--abbrev-ref', 'HEAD');
   const autoMerge = CFG_FLUJO.auto_merge && !a.includes('--sin-auto-merge');
-  // BORRADOR por defecto: los push siguientes no gastan CI. Se pasa a lista con 'pr listo', que valida antes.
-  // --listo la abre ya lista (lo usa 'terminar', que acaba de validar).
-  const borrador = CFG_FLUJO.borrador !== false && !a.includes('--listo');
-  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>(<modulo>): <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--ticket <CLAVE-N>] [--etiqueta <nombre>]... [--revisor <login>]... [--parcial] [--sin-auto-merge] [--listo]`); process.exit(1); }
+  // LISTA por defecto: la peticion se abre cuando el trabajo YA esta validado en local, y el pipeline es
+  // la comprobacion final. Un borrador solo añadia espera (subir, validar otra vez, marcar lista) y, con
+  // runner local, la misma bateria dos veces en la misma maquina. Antes de abrir: arbol limpio, al dia
+  // con la principal y validate --gates (tests de lo tocado, typecheck, lint).
+  // --borrador (o flujo.borrador: true) recupera el modo antiguo: se abre en borrador y 'pr listo' la saca.
+  // --listo la fuerza lista aunque el repo pida borrador. --sin-validar: quien llama acaba de validar
+  // ('terminar') o el usuario lo pide; el CI lo comprobara igual.
+  const borrador = (CFG_FLUJO.borrador === true || a.includes('--borrador')) && !a.includes('--listo');
+  if (!tituloPedido) { console.log(`Uso: node .claude/hooks/harness.js pr crear --titulo "<tipo>(<modulo>): <que hace>" [--base <rama>, por defecto ${RAMA_PRINCIPAL}] [--cuerpo "<texto>"] [--ticket <CLAVE-N>] [--etiqueta <nombre>]... [--revisor <login>]... [--parcial] [--sin-auto-merge] [--sin-validar] [--completo] [--borrador]`); process.exit(1); }
   // UNA nomenclatura (FARO 3.0): el titulo del PR es el commit que entra en main (squash) y decide la
   // version que publica el CI. Si no viene en Conventional, se normaliza desde el tipo de la rama.
   let titulo = FLUJO.tituloConventional(head, tituloPedido);
@@ -4014,7 +4019,10 @@ async function cmdPrCrear(m) {
       process.exit(1);
     }
   }
+  // Sin borrador, lo que se sube lanza el pipeline: se valida AQUI, antes de subir nada.
+  if (!borrador) exigirArbolLimpioYAlDia('No abro la peticion');
   await sincronizarEstadoEnRama(m);
+  if (!borrador) validarAntesDelCi('No abro la peticion', a);
   // UNA RAMA -> UN PR -> UNA ISSUE: ni segunda peticion para la misma rama ni una que cierre varias.
   {
     let prAbierto = null;
@@ -4024,7 +4032,8 @@ async function cmdPrCrear(m) {
     if (v.existente) {
       const p = publicarRamaSiHaceFalta(head);
       if (!p.ok) { console.log(`La peticion ya existe (${v.existente}) pero no pude subir los commits: ${p.msg}`); process.exit(1); }
-      console.log(`✅ La rama '${head}' ya tiene su peticion: ${v.existente}  ·  ${p.publicada ? 'commits nuevos subidos (en borrador no lanzan el CI; lo lanza \'pr listo\')' : 'ya estaba al dia'}. No se abre otra (una rama = un PR).`);
+      const subidos = borrador ? 'commits nuevos subidos (si sigue en borrador no lanzan el CI; lo lanza \'pr listo\')' : 'commits nuevos subidos: el CI se relanza';
+      console.log(`✅ La rama '${head}' ya tiene su peticion: ${v.existente}  ·  ${p.publicada ? subidos : 'ya estaba al dia'}. No se abre otra (una rama = un PR).`);
       return;
     }
     if (!v.ok) { console.log(`No abro la peticion: ${v.motivo}`); process.exit(1); }
@@ -4077,6 +4086,7 @@ async function cmdPrCrear(m) {
   if (!r.ok) { console.log(`No pude abrir la peticion${r.status ? ` (HTTP ${r.status})` : ''}${r.msg ? `: ${r.msg}` : ''}.`); process.exit(1); }
   console.log(`✅ Peticion abierta${borrador ? ' en BORRADOR' : ''}: ${head} -> ${base}  ·  ${r.url}${revisores.length ? `  ·  revisor(es): ${revisores.join(', ')}` : ''}`);
   if (borrador) console.log(`  En borrador el CI no corre: commitea en local y valida (tests afectados). Al terminar: harness.js pr listo — valida, sube lo pendiente, la marca lista (UN pipeline) y activa el auto-merge.`);
+  else console.log(`  Abierta lista, con lo validado en local: el pipeline corre una vez como comprobacion final. Sigue: harness.js pr estado ${numeroDePeticion(r)} --esperar (si una politica admite bypass, se aplica ya y se continua mientras el pipeline va en cola).`);
   // AUTO-MERGE: la peticion entra sola en cuanto el CI (y la revision, si la rama la exige) pasa.
   // No rompe si la forja o el repo no lo permiten: se dice como activarlo y la peticion sigue abierta.
   if (!borrador && autoMerge && base === RAMA_PRINCIPAL && typeof m.activarAutoMerge === 'function') {
@@ -4121,39 +4131,47 @@ async function cmdPrCrear(m) {
 // abre la peticion (con su 'Closes #N'). Existe porque el harness MARCABA [x] y se paraba ahi:
 // el trabajo se quedaba hecho pero sin salir de la rama, con su tarea abierta y la fase sin cerrar.
 // Sin --confirmo solo ENSENA el plan: es el usuario quien decide publicar hacia fuera.
-// pr listo [--sin-validar] — saca del borrador la peticion de la rama actual. Es el UNICO momento en que
-// el CI corre: antes se exige el arbol limpio y la validacion local (la misma de 'terminar': validate
-// --gates). Sube lo pendiente, la marca lista y activa el auto-merge si toca.
+// Antes de que el CI corra ('pr crear' sin borrador, 'pr listo'): arbol limpio y al dia con la principal.
+// Lo validado en local debe ser exactamente lo que se va a fusionar: una rama desfasada pasa en local y
+// rompe en el CI (o tras fusionar) por commits que no veia.
+function exigirArbolLimpioYAlDia(no) {
+  const sucio = (() => { try { return git('status', '--porcelain'); } catch { return ''; } })();
+  if (sucio) { console.log(`${no}: hay cambios sin commitear. Commitealos (o descartalos) y repite: el CI debe ver exactamente lo validado.`); process.exit(1); }
+  const sinc = require('./lib/sincronizar.js'); const g = sinc.crearGit(ROOT); const t = sinc.intento(g);
+  if (t(['fetch', '--quiet', 'origin', RAMA_PRINCIPAL], { timeout: 60000 }) === null) { console.log(`⚠ No pude traer origin/${RAMA_PRINCIPAL} (¿sin red?): no compruebo el desfase.`); return; }
+  const detras = Number(t(['rev-list', '--count', `HEAD..origin/${RAMA_PRINCIPAL}`]) || 0);
+  if (detras > 0) {
+    const c = sinc.conflictosEnSeco(g, `origin/${RAMA_PRINCIPAL}`, 'HEAD');
+    console.log(`${no}: la rama va ${detras} commit(s) por detras de origin/${RAMA_PRINCIPAL}. Lo validado no seria lo que se fusiona.`);
+    if (c.ficheros.length) console.log(`  Chocaria en: ${c.ficheros.join(', ')}. Resuelvelo en local (gratis), no en el CI.`);
+    else if (c.soportado) console.log('  Sin conflictos de fichero: el rebase deberia ser limpio.');
+    console.log(`  Pon la rama al dia: git rebase origin/${RAMA_PRINCIPAL}   y repite.`);
+    process.exit(1);
+  }
+}
+// Validacion local antes del CI: validate --gates (tests relacionados con lo tocado, typecheck, lint).
+// La bateria entera la corre el pipeline, que es la comprobacion final: repetirla aqui duplicaba el
+// tiempo, sobre todo con runner local (misma maquina dos veces). --completo la amplia a todos los tests
+// de lo afectado; --sin-validar la salta (quien llama acaba de validar, o el usuario lo pide).
+function validarAntesDelCi(no, a) {
+  if (a.includes('--sin-validar')) { console.log('ⓘ --sin-validar: sin validacion local aqui. El CI lo comprobara; un fallo ahora cuesta un pipeline.'); return; }
+  const completo = a.includes('--completo');
+  console.log(`Validacion local antes del CI (validate --gates${completo ? ' --completo: todos los tests de lo afectado' : ': tests de lo tocado, typecheck y lint'})...`);
+  const v = require('child_process').spawnSync(process.execPath, [__filename, 'validate', '--gates', ...(completo ? ['--completo'] : [])], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
+  if (v.status !== 0) { console.log(`${no}: la validacion local falla. Arreglalo en local (gratis) y repite; en el CI costaria un pipeline.`); process.exit(1); }
+}
+
+// pr listo [--sin-validar] [--completo] — saca del borrador la peticion de la rama actual (solo para
+// las abiertas con --borrador o flujo.borrador: true; por defecto 'pr crear' ya la abre lista). Mismas
+// comprobaciones que 'pr crear': arbol limpio, al dia y validate --gates. Sube lo pendiente, la marca
+// lista y activa el auto-merge si toca.
 async function cmdPrListo(m) {
   const a = process.argv.slice(4);
   const head = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (!head || isNoWrite(head)) { console.log(`'pr listo' va en una rama de trabajo, no en '${head}'.`); process.exit(1); }
-  const sucio = (() => { try { return git('status', '--porcelain'); } catch { return ''; } })();
-  if (sucio) { console.log('No la marco lista: hay cambios sin commitear. Commitealos (o descartalos) y repite: el CI debe ver exactamente lo validado.'); process.exit(1); }
-  // Al dia con la rama principal ANTES de validar: lo validado en local debe ser lo que se va a fusionar.
-  // Una rama desfasada pasa en local y rompe en el CI (o tras fusionar) por commits que no veia.
-  {
-    const sinc = require('./lib/sincronizar.js'); const g = sinc.crearGit(ROOT); const t = sinc.intento(g);
-    if (t(['fetch', '--quiet', 'origin', RAMA_PRINCIPAL], { timeout: 60000 }) === null) console.log(`⚠ No pude traer origin/${RAMA_PRINCIPAL} (¿sin red?): no compruebo el desfase.`);
-    else {
-      const detras = Number(t(['rev-list', '--count', `HEAD..origin/${RAMA_PRINCIPAL}`]) || 0);
-      if (detras > 0) {
-        const c = sinc.conflictosEnSeco(g, `origin/${RAMA_PRINCIPAL}`, 'HEAD');
-        console.log(`No la marco lista: la rama va ${detras} commit(s) por detras de origin/${RAMA_PRINCIPAL}. Lo validado no seria lo que se fusiona.`);
-        if (c.ficheros.length) console.log(`  Chocaria en: ${c.ficheros.join(', ')}. Resuelvelo en local (gratis), no en el CI.`);
-        else if (c.soportado) console.log('  Sin conflictos de fichero: el rebase deberia ser limpio.');
-        console.log(`  Pon la rama al dia: git rebase origin/${RAMA_PRINCIPAL}   y repite: harness.js pr listo`);
-        process.exit(1);
-      }
-    }
-  }
+  exigirArbolLimpioYAlDia('No la marco lista');
   await sincronizarEstadoEnRama(m);
-  if (a.includes('--sin-validar')) console.log('⚠ --sin-validar: se salta la validacion local. El CI lo comprobara, pero un fallo ahora cuesta un pipeline.');
-  else {
-    console.log('Validacion local antes de lanzar el CI (validate --gates --completo: todos los tests de lo afectado)...');
-    const v = require('child_process').spawnSync(process.execPath, [__filename, 'validate', '--gates', '--completo'], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
-    if (v.status !== 0) { console.log('No la marco lista: la validacion local falla. Arreglalo en local (gratis) y repite; en el CI costaria un pipeline.'); process.exit(1); }
-  }
+  validarAntesDelCi('No la marco lista', a);
   const p = publicarRamaSiHaceFalta(head);
   if (!p.ok) { console.log(`No pude subir los commits: ${p.msg}`); process.exit(1); }
   const r = await m.marcarListo(head);
@@ -4161,12 +4179,63 @@ async function cmdPrListo(m) {
   if (!r.ok) { console.log(`No pude marcarla lista: ${r.msg}`); process.exit(1); }
   console.log(r.yaListo ? `ⓘ La peticion ya estaba lista: ${r.url}${p.publicada ? ' (commits nuevos subidos: el CI se relanza)' : ''}` : `✅ Lista para revisar: ${r.url}  ·  ahora corre el CI, una vez.`);
   if (r.pipeline) console.log(`  Pipeline nuevo lanzado (el del borrador tenia los jobs en manual)${typeof r.pipeline === 'string' ? `: ${r.pipeline}` : ''}.`);
+  console.log(`  Sigue: harness.js pr estado ${numeroDePeticion(r)} --esperar`);
   if (r.pipelineError) console.log(`  ⚠ No pude lanzar el pipeline del MR (${r.pipelineError}): lanzalo desde el MR (Pipelines > Run pipeline) o sube un commit.`);
   if (!r.yaListo && CFG_FLUJO.auto_merge && typeof m.activarAutoMerge === 'function') {
     const am = await m.activarAutoMerge({ numero: r.numero, nodeId: r.nodeId, metodo: CFG_FLUJO.metodo_merge, titulo: r.titulo });
     if (am.ok) console.log(`  Auto-merge (${CFG_FLUJO.metodo_merge}) activado: entra en ${RAMA_PRINCIPAL} cuando el CI pase.`);
     else console.log(`  ⚠ No pude activar el auto-merge${am.msg ? `: ${am.msg}` : ''}. Integra a mano cuando el CI pase.`);
   }
+}
+
+// pr estado [<n>] [--esperar [min]] — el CI de la peticion y POR QUE (en cola sin runner, corriendo, manual,
+// fallo...), por que no se fusiona y el siguiente paso. Sin numero, la peticion abierta de la rama actual.
+// Flujo: se valida en local -> pr crear -> pr estado --esperar. Si una politica la bloquea y admite bypass,
+// se aplica YA (pr bypass, en Chrome, con el motivo de la persona) y se sigue con otra tarea mientras el
+// pipeline va en cola: el bypass no depende del pipeline. --esperar consulta cada 30 s (20 min maximo) y
+// para en cuanto hay algo que hacer (bypass, arreglar, rebase...) o la peticion entra.
+const numeroDePeticion = (r) => String((r && (r.numero || r.iid)) || (String((r && r.url) || '').match(/(\d+)\/?$/) || [])[1] || '');
+const PASOS_PR = {
+  integrada: () => 'Integrada. Nada mas que hacer aqui.',
+  bypass: (n) => `Aplica el bypass YA, sin esperar al pipeline: harness.js pr bypass ${n} --motivo "<motivo de la persona>" (lo hace el agente en Chrome; el motivo lo da la persona). Despues sigue con otra tarea mientras el pipeline va en cola, y vuelve con: harness.js pr estado ${n} --esperar`,
+  arreglar: () => 'El CI falla: harness.js ci fallos (clasifica el fallo y corre en local lo afectado). Arregla, valida y sube con harness.js pr crear.',
+  rebase: () => `Pon la rama al dia: git rebase origin/${RAMA_PRINCIPAL} y sube con harness.js pr crear (valida antes de subir).`,
+  conflictos: () => `Resuelve los conflictos en local: git rebase origin/${RAMA_PRINCIPAL}, valida y sube con harness.js pr crear.`,
+  'seguir-mientras': (n) => `El pipeline va solo: no hace falta quedarse mirando. Sigue con otra tarea y vuelve con: harness.js pr estado ${n} --esperar`,
+  'entra-sola': () => 'CI en verde y auto-merge activado: entra sola.',
+  fusionar: (n) => `CI en verde y fusionable. Sin auto-merge: la integra quien puede (harness.js pr mergear ${n} --confirmo, con el visto bueno del usuario).`,
+  aprobar: (n) => `Faltan aprobaciones o checks obligatorios: harness.js pr ver ${n} dice quien puede aprobarla.`,
+  esperar: () => 'La forja aun lo esta calculando: repite en un momento.',
+  humano: (n) => `Lo tiene que resolver una persona en la peticion: harness.js pr ver ${n}`,
+};
+async function cmdPrEstado(m) {
+  const a = process.argv.slice(4);
+  let n = a.find((x) => /^\d+$/.test(x)) || null;
+  if (!n) {
+    const head = git('rev-parse', '--abbrev-ref', 'HEAD');
+    let url = null; if (typeof m.prAbiertoDe === 'function') { try { url = await m.prAbiertoDe(head); } catch { url = null; } }
+    n = numeroDePeticion({ url }) || null;
+    if (!n) { console.log(`La rama '${head}' no tiene peticion abierta. Uso: harness.js pr estado [<numero>] [--esperar [min]]`); process.exit(1); }
+  }
+  const iE = a.indexOf('--esperar'); const esperar = iE >= 0;
+  const maxMin = esperar && /^\d+$/.test(a[iE + 1] || '') ? Number(a[iE + 1]) : 20;
+  const fin = Date.now() + maxMin * 60000;
+  const SIGUE = new Set(['seguir-mientras', 'esperar', 'entra-sola']);
+  let previo = ''; let e;
+  for (;;) {
+    e = await m.estadoCi(n);
+    if (e && e.sinToken) { console.log('SIN_TOKEN: conectate -> node .claude/hooks/harness.js auth'); process.exit(2); }
+    if (!e || !e.ok) { console.log(`No pude leer el CI de la peticion ${n}: ${(e && e.msg) || 'sin respuesta'}`); process.exit(1); }
+    const f = e.fusion || {};
+    const linea = `CI: ${e.estado}${e.motivo ? ` — ${e.motivo}` : ''}  ·  fusion: ${f.motivo || '?'}${f.autoMerge ? ' (auto-merge activado)' : ''}`;
+    if (linea !== previo) console.log(`${esperar ? `[${new Date().toLocaleTimeString()}] ` : ''}${linea}`);
+    previo = linea;
+    if (!esperar || !SIGUE.has(e.siguiente)) break;
+    if (Date.now() > fin) { console.log(`⏱ ${maxMin} min esperando y sigue igual. No te quedes bloqueado: sigue con otra tarea y vuelve luego.`); break; }
+    await new Promise((r) => setTimeout(r, 30000));
+  }
+  if (e.url) console.log(`  ${e.url}${e.pipeline && e.pipeline.url ? `  ·  pipeline: ${e.pipeline.url}` : ''}`);
+  console.log(`→ ${(PASOS_PR[e.siguiente] || PASOS_PR.humano)(n)}`);
 }
 
 async function cmdTerminar() {
@@ -4211,7 +4280,7 @@ async function cmdTerminar() {
     if (p.tipo === 'pr') {
       // ESTADO.md y el cierre de lo ya integrado los sincroniza 'pr crear' (sincronizarEstadoEnRama, #115).
       const titulo = FLUJO.tituloConventional(rama, p.titulo);
-      const r = require('child_process').spawnSync(process.execPath, [__filename, 'pr', 'crear', '--base', RAMA_PRINCIPAL, '--titulo', titulo, '--listo'], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
+      const r = require('child_process').spawnSync(process.execPath, [__filename, 'pr', 'crear', '--base', RAMA_PRINCIPAL, '--titulo', titulo, '--listo', '--sin-validar'], { windowsHide: true, cwd: ROOT, stdio: 'inherit' });
       if (r.status !== 0) { console.log('\nNo pude abrir la peticion (ver arriba). El trabajo esta commiteado y validado.'); return; }
     }
   }
@@ -5398,6 +5467,7 @@ else if (cmd === 'pr' && ['ver', 'aprobar', 'mergear', 'bypass'].includes(proces
   else fn(iid, process.argv.slice(5));
 }
 else if (cmd === 'pr' && process.argv[3] === 'revisor') { const m = forjaMod(); if (!m) SIN_FORJA('pr revisor'); else require('./lib/forge-intencion.js').cmdPrRevisor(m, process.argv.slice(4)); }
+else if (cmd === 'pr' && process.argv[3] === 'estado') { const m = forjaMod(); if (!m || !m.estadoCi) SIN_FORJA('pr estado'); else cmdPrEstado(m); }
 else if (cmd === 'pr' && process.argv[3] === 'listo') { const m = forjaMod(); if (!m || !m.marcarListo) SIN_FORJA('pr listo'); else cmdPrListo(m); }
 else if (cmd === 'pr' && process.argv[3] === 'crear') { const m = forjaMod(); if (!m || !m.crearPr) SIN_FORJA('pr crear'); else cmdPrCrear(m); }
 else if (cmd === 'pr') { const m = forjaMod(); if (!m) SIN_FORJA('pr'); else m.cmdPr(); }

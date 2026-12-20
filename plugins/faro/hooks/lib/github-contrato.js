@@ -64,16 +64,26 @@ module.exports = function (g) {
     return require('./apps-forja.js').asegurarEtiquetaGithub(ghApi, R.org, R.repo, id, descripcion);
   }
 
-  // Estado del CI de un PR (#289): head SHA -> check-runs + estado combinado; de los fallidos se leen las
-  // anotaciones para separar "sin minutos" de un fallo del codigo. La normalizacion es dominio puro.
-  async function estadoCi(numero) {
+  // Estado del CI de un PR (#289) y POR QUE: head SHA -> check-runs (con su fase: queued, in_progress,
+  // waiting...) + estado combinado; de los fallidos se leen las anotaciones para separar "sin minutos" de
+  // un fallo del codigo. Ademas, por que el PR no se fusiona (mergeable_state, que GitHub calcula en
+  // diferido: si viene sin calcular se relee una vez) y si tiene auto-merge. Dominio puro: lib/estado-ci.js.
+  async function estadoCi(numero, { esperaMs = 1500 } = {}) {
     const R = ghRepo();
     if (!R) return sinRepo;
     const base = `repos/${R.org}/${R.repo}`;
-    const pr = await ghApi(`${base}/pulls/${numero}`);
+    let pr = await ghApi(`${base}/pulls/${numero}`);
     if (pr.sinToken) return { ok: false, sinToken: true };
     if (!pr.ok || !pr.body || !pr.body.head) return { ok: false, msg: `No pude leer el PR #${numero} (HTTP ${pr.status}).` };
-    return estadoCiCommit(pr.body.head.sha);
+    if (pr.body.mergeable === null && esperaMs > 0) {
+      await new Promise((r) => setTimeout(r, esperaMs));
+      const otra = await ghApi(`${base}/pulls/${numero}`); if (otra.ok && otra.body && otra.body.head) pr = otra;
+    }
+    const ci = await estadoCiCommit(pr.body.head.sha);
+    if (!ci.ok) return ci;
+    const E = require('./estado-ci.js');
+    const fusion = E.fusionGithub(pr.body, { ci });
+    return { ...ci, numero: pr.body.number, url: pr.body.html_url, rama: pr.body.head.ref, fusion, siguiente: E.siguientePaso({ ci, fusion }) };
   }
 
   // Lo mismo para un commit concreto (p. ej. la punta de develop al publicar).
@@ -81,7 +91,7 @@ module.exports = function (g) {
     const R = ghRepo();
     if (!R) return sinRepo;
     const base = `repos/${R.org}/${R.repo}`;
-    const [cr, st] = await Promise.all([ghApi(`${base}/commits/${sha}/check-runs?per_page=100`), ghApi(`${base}/commits/${sha}/status`)]);
+    const [cr, st] = await Promise.all([ghApi(`${base}/commits/${sha}/check-runs?per_page=100&filter=latest`), ghApi(`${base}/commits/${sha}/status`)]);
     if (cr.sinToken) return { ok: false, sinToken: true };
     const checkRuns = cr.ok && cr.body && Array.isArray(cr.body.check_runs) ? cr.body.check_runs : [];
     const statuses = st.ok && st.body && Array.isArray(st.body.statuses) ? st.body.statuses : [];

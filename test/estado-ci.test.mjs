@@ -184,3 +184,90 @@ test('adaptador GitLab: estadoCiCommit toma el último pipeline del commit; sin 
   apiFalsa(GL, [[/^projects\/g%2Fp\/pipelines\?sha=fed/, () => ({ status: 200, body: [] })]]);
   assert.strictEqual((await (await gitlab()).estadoCiCommit('fed')).estado, 'sin-ci');
 });
+
+// ---- Motivo del pipeline y bloqueo de fusion (#pipeline-motivo) ----
+
+test('GitLab pendiente: el motivo dice en cola sin runner, con etiquetas y espera; manual; recurso', async () => {
+  const { normalizarGitlab } = await dominio();
+  const cola = normalizarGitlab({ pipeline: { id: 1, status: 'pending' }, jobs: [{ name: 'test', status: 'pending', queued_duration: 420, tag_list: ['docker'] }, { name: 'lint', status: 'created' }] });
+  assert.strictEqual(cola.estado, 'pendiente');
+  assert.strictEqual(cola.fase, 'en-cola');
+  assert.match(cola.motivo, /sin runner libre: test \(lleva 7 min\).*etiquetas pedidas: docker/);
+  const man = normalizarGitlab({ pipeline: { id: 1, status: 'manual' }, jobs: [{ name: 'deploy', status: 'manual' }] });
+  assert.strictEqual(man.fase, 'manual');
+  assert.match(man.motivo, /manuales sin lanzar: deploy/);
+  const rec = normalizarGitlab({ pipeline: { id: 1, status: 'waiting_for_resource' }, jobs: [{ name: 'e2e', status: 'waiting_for_resource' }] });
+  assert.strictEqual(rec.fase, 'esperando-recurso');
+  const corr = normalizarGitlab({ pipeline: { id: 1, status: 'running' }, jobs: [{ name: 'test', status: 'running' }, { name: 'ok', status: 'success' }] });
+  assert.deepStrictEqual([corr.fase, corr.motivo], ['corriendo', 'corriendo: test']);
+});
+
+test('GitLab rojo: ignora allow_failure, da la razon no-script y explica el cancelado', async () => {
+  const { normalizarGitlab } = await dominio();
+  const r = normalizarGitlab({ pipeline: { id: 1, status: 'failed' }, jobs: [{ name: 'opc', status: 'failed', allow_failure: true }, { name: 'test', status: 'failed', failure_reason: 'runner_system_failure' }] });
+  assert.deepStrictEqual(r.fallidos, ['test']);
+  assert.match(r.motivo, /fallo: test \(runner_system_failure\)/);
+  assert.match(normalizarGitlab({ pipeline: { id: 1, status: 'canceled' } }).motivo, /cancelado/);
+});
+
+test('GitHub pendiente: distingue en cola, corriendo y esperando aprobacion de entorno', async () => {
+  const { normalizarGithub } = await dominio();
+  const ahora = Date.parse('2026-12-20T10:10:00Z');
+  const r = normalizarGithub({ ahora, checkRuns: [run({ name: 'build', status: 'queued', conclusion: null, started_at: '2026-12-20T10:00:00Z' }), run({ id: 2, name: 'test', status: 'in_progress', conclusion: null })], statuses: [] });
+  assert.strictEqual(r.fase, 'en-cola');
+  assert.match(r.motivo, /en cola, sin runner libre todavia: build \(lleva 10 min\) · corriendo: test/);
+  const w = normalizarGithub({ checkRuns: [run({ name: 'deploy', status: 'waiting', conclusion: null })] });
+  assert.strictEqual(w.fase, 'esperando-aprobacion');
+  assert.match(w.motivo, /entorno protegido: deploy/);
+});
+
+test('fusionGitlab: traduce detailed_merge_status y la politica manda bypass', async () => {
+  const { fusionGitlab, siguientePaso } = await dominio();
+  const ok = fusionGitlab({ detailed_merge_status: 'mergeable', merge_when_pipeline_succeeds: true });
+  assert.deepStrictEqual([ok.fusionable, ok.autoMerge], [true, true]);
+  assert.strictEqual(fusionGitlab({ detailed_merge_status: 'need_rebase' }).accion, 'rebase');
+  assert.strictEqual(fusionGitlab({ detailed_merge_status: 'ci_still_running' }).accion, 'esperar');
+  assert.strictEqual(fusionGitlab({ state: 'merged' }).accion, 'integrada');
+  const pol = fusionGitlab({ detailed_merge_status: 'not_approved' }, { politica: { politicas: [{ nombre: 'Seguridad', tipo: 'aprobacion' }] } });
+  assert.deepStrictEqual([pol.bypass, pol.accion, pol.fusionable], [true, 'bypass', false]);
+  assert.match(pol.motivo, /'Seguridad'/);
+  // con bypass disponible se aplica ya aunque el pipeline siga en cola
+  assert.strictEqual(siguientePaso({ ci: { estado: 'pendiente' }, fusion: pol }), 'bypass');
+  assert.strictEqual(siguientePaso({ ci: { estado: 'pendiente' }, fusion: fusionGitlab({ detailed_merge_status: 'ci_still_running' }) }), 'seguir-mientras');
+  assert.strictEqual(siguientePaso({ ci: { estado: 'verde' }, fusion: ok }), 'entra-sola');
+  assert.strictEqual(siguientePaso({ ci: { estado: 'rojo' }, fusion: fusionGitlab({ detailed_merge_status: 'ci_must_pass' }) }), 'arreglar');
+});
+
+test('fusionGithub: mergeable_state, borrador y blocked con CI en marcha = esperar', async () => {
+  const { fusionGithub } = await dominio();
+  assert.deepStrictEqual([fusionGithub({ mergeable_state: 'clean', auto_merge: { method: 'squash' } }).fusionable, fusionGithub({ mergeable_state: 'clean', auto_merge: {} }).autoMerge], [true, true]);
+  assert.strictEqual(fusionGithub({ mergeable_state: 'dirty' }).accion, 'conflictos');
+  assert.strictEqual(fusionGithub({ draft: true, mergeable_state: 'blocked' }).codigo, 'draft');
+  assert.strictEqual(fusionGithub({ mergeable_state: 'blocked' }).accion, 'aprobar');
+  assert.strictEqual(fusionGithub({ mergeable_state: 'blocked' }, { ci: { estado: 'pendiente' } }).accion, 'esperar');
+  assert.strictEqual(fusionGithub({ merged: true }).accion, 'integrada');
+});
+
+test('adaptador GitLab: pipeline en curso → pide los jobs y devuelve motivo, fusion y siguiente paso', async () => {
+  const ll = apiFalsa(GL, [
+    [/^projects\/g%2Fp\/merge_requests\/7$/, () => ({ status: 200, body: { iid: 7, sha: 'def', web_url: 'u', detailed_merge_status: 'ci_still_running', head_pipeline: { id: 9, status: 'pending', web_url: 'p' } } })],
+    [/^projects\/g%2Fp\/merge_requests\/7\/approvals$/, () => ({ status: 200, body: { rules: [] } })],
+    [/^projects\/g%2Fp\/pipelines\/9\/jobs/, () => ({ status: 200, body: [{ name: 'test', status: 'pending' }] })],
+  ]);
+  const r = await (await gitlab()).estadoCi(7);
+  assert.deepStrictEqual([r.ok, r.estado, r.fase, r.siguiente], [true, 'pendiente', 'en-cola', 'seguir-mientras']);
+  assert.match(r.motivo, /sin runner libre: test/);
+  assert.strictEqual(r.fusion.codigo, 'ci_still_running');
+  assert.strictEqual(r.pipeline.url, 'p');
+  assert.ok(ll.some((l) => /pipelines\/9\/jobs\?per_page=100/.test(l.ruta)));
+});
+
+test('adaptador GitHub: devuelve la fusion (mergeable_state, auto-merge) y el siguiente paso', async () => {
+  apiFalsa(GH, [
+    [/^repos\/org\/repo\/pulls\/5$/, () => ({ status: 200, body: { number: 5, html_url: 'h', mergeable: true, mergeable_state: 'blocked', auto_merge: { merge_method: 'squash' }, head: { sha: 'abc', ref: 'feat/1-x' } } })],
+    [/^repos\/org\/repo\/commits\/abc\/check-runs/, () => ({ status: 200, body: { total_count: 1, check_runs: [run({ status: 'queued', conclusion: null })] } })],
+    [/^repos\/org\/repo\/commits\/abc\/status$/, () => ({ status: 200, body: { state: 'pending', total_count: 0, statuses: [] } })],
+  ]);
+  const r = await (await github()).estadoCi(5);
+  assert.deepStrictEqual([r.estado, r.fase, r.fusion.accion, r.fusion.autoMerge, r.siguiente], ['pendiente', 'en-cola', 'esperar', true, 'seguir-mientras']);
+});

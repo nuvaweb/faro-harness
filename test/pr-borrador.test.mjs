@@ -1,4 +1,4 @@
-// 'pr crear' abre la peticion en BORRADOR y 'pr listo' la saca de ahi: el CI corre UNA vez, cuando el
+// Modo borrador (opcional desde que 'pr crear' abre lista): 'pr listo' la saca de ahi; el CI corre UNA vez, cuando el
 // trabajo esta validado. Caso real: MR abiertos ya listos + un push por paso = varios pipelines de 15 min.
 import { test } from 'node:test';
 import assert from 'node:assert';
@@ -97,28 +97,39 @@ test('GitLab: crearPr en borrador antepone Draft:; marcarListo lo quita (PUT del
   assert.strictEqual(ll.filter((l) => l.metodo === 'PUT').length, 1);
 });
 
-test('flujo: borrador por defecto; se desactiva por config o FARO_PR_BORRADOR=0', () => {
+test('flujo: SIN borrador por defecto; se activa por config o FARO_PR_BORRADOR=1', () => {
   const F = require(path.join(HOOKS, 'lib', 'flujo.js'));
-  assert.strictEqual(F.config({ env: {}, cfgRepo: {} }).borrador, true);
-  assert.strictEqual(F.config({ env: {}, cfgRepo: { borrador: false } }).borrador, false);
-  assert.strictEqual(F.config({ env: { FARO_PR_BORRADOR: '0' }, cfgRepo: {} }).borrador, false);
+  assert.strictEqual(F.config({ env: {}, cfgRepo: {} }).borrador, false);
+  assert.strictEqual(F.config({ env: {}, cfgRepo: { borrador: true } }).borrador, true);
+  assert.strictEqual(F.config({ env: { FARO_PR_BORRADOR: '1' }, cfgRepo: {} }).borrador, true);
 });
 
-test('harness: pr crear no activa auto-merge en borrador; pr listo valida antes; terminar abre lista', () => {
+// Validar en local y abrir LISTA: el pipeline es la comprobacion final. El borrador solo añadia espera y,
+// con runner local, la misma bateria dos veces en la misma maquina.
+test('harness: pr crear valida en local y abre lista (sin borrador) antes de subir; pr listo, igual; terminar no revalida', () => {
   const src = fs.readFileSync(path.join(HOOKS, 'harness.js'), 'utf8');
-  const crear = src.slice(src.indexOf('async function cmdPrCrear'), src.indexOf('async function cmdPrListo'));
+  const crear = src.slice(src.indexOf('async function cmdPrCrear'), src.indexOf('function exigirArbolLimpioYAlDia'));
+  assert.match(crear, /const borrador = \(CFG_FLUJO\.borrador === true \|\| a\.includes\('--borrador'\)\) && !a\.includes\('--listo'\)/);
   assert.match(crear, /m\.crearPr\(\{[^}]*borrador \}\)/);
   assert.match(crear, /if \(!borrador && autoMerge/);
+  // Sin borrador: arbol limpio y al dia -> ESTADO.md -> validar -> (peticion existente o nueva) subir.
+  const iLimpio = crear.indexOf("if (!borrador) exigirArbolLimpioYAlDia("); const iSinc = crear.indexOf('await sincronizarEstadoEnRama(m)');
+  const iVal = crear.indexOf("if (!borrador) validarAntesDelCi("); const iPush = crear.indexOf('publicarRamaSiHaceFalta');
+  assert.ok(iLimpio > 0 && iLimpio < iSinc && iSinc < iVal && iVal < iPush, 'limpio/al dia -> sincronizar -> validar -> subir');
+  // Las comprobaciones compartidas.
+  const ayuda = src.slice(src.indexOf('function exigirArbolLimpioYAlDia'), src.indexOf('async function cmdPrListo'));
+  const iSt = ayuda.indexOf("git('status', '--porcelain')"); const iFetch = ayuda.indexOf("'fetch', '--quiet', 'origin', RAMA_PRINCIPAL"); const iDet = ayuda.indexOf('HEAD..origin/');
+  assert.ok(iSt > 0 && iSt < iFetch && iFetch < iDet, 'arbol limpio -> fetch -> contar desfase');
+  assert.match(ayuda, /conflictosEnSeco\(g, `origin\/\$\{RAMA_PRINCIPAL\}`, 'HEAD'\)/);
+  assert.match(ayuda, /git rebase origin\//);
+  // Antes del CI: tests de lo tocado (validate --gates), no la bateria entera; --completo solo si se pide.
+  assert.match(ayuda, /\[__filename, 'validate', '--gates', \.\.\.\(completo \? \['--completo'\] : \[\]\)\]/);
+  assert.match(ayuda, /a\.includes\('--sin-validar'\)/);
   const listo = src.slice(src.indexOf('async function cmdPrListo'), src.indexOf('async function cmdTerminar'));
-  const iVal = listo.indexOf("'validate', '--gates'"); const iPush = listo.indexOf('publicarRamaSiHaceFalta'); const iListo = listo.indexOf('m.marcarListo');
-  assert.ok(listo.includes("git('status', '--porcelain')") && iVal > 0 && iVal < iPush && iPush < iListo, 'arbol limpio -> validar -> subir -> marcar lista');
-  // Desfase: se trae la principal y, si la rama va por detras, se para ANTES de validar (y dice si chocaria).
-  const iFetch = listo.indexOf("'fetch', '--quiet', 'origin', RAMA_PRINCIPAL"); const iDet = listo.indexOf('HEAD..origin/');
-  assert.ok(iFetch > 0 && iFetch < iDet && iDet < iVal, 'fetch -> contar desfase -> validar');
-  assert.match(listo, /conflictosEnSeco\(g, `origin\/\$\{RAMA_PRINCIPAL\}`, 'HEAD'\)/);
-  assert.match(listo, /git rebase origin\//);
+  const l = (t) => listo.indexOf(t);
+  assert.ok(l('exigirArbolLimpioYAlDia(') > 0 && l('exigirArbolLimpioYAlDia(') < l('validarAntesDelCi(') && l('validarAntesDelCi(') < l('publicarRamaSiHaceFalta') && l('publicarRamaSiHaceFalta') < l('m.marcarListo'), 'limpio -> validar -> subir -> marcar lista');
   const term = src.slice(src.indexOf('async function cmdTerminar'));
-  assert.match(term, /'pr', 'crear', '--base', RAMA_PRINCIPAL, '--titulo', titulo, '--listo'/);
+  assert.match(term, /'pr', 'crear', '--base', RAMA_PRINCIPAL, '--titulo', titulo, '--listo', '--sin-validar'/, 'terminar acaba de validar: no repite');
   assert.match(src, /cmd === 'pr' && process\.argv\[3\] === 'listo'/);
 });
 
@@ -128,7 +139,7 @@ test('ESTADO.md al dia en cada PR (#115): pr crear y pr listo lo sincronizan con
   const iSinc = crear.indexOf('await sincronizarEstadoEnRama(m)'); const iPub = crear.indexOf('publicarRamaSiHaceFalta');
   assert.ok(iSinc > 0 && iSinc < iPub, 'pr crear: sincroniza antes de subir');
   const listo = src.slice(src.indexOf('async function cmdPrListo'), src.indexOf('async function cmdTerminar'));
-  const iS = listo.indexOf('await sincronizarEstadoEnRama(m)'); const iDet = listo.indexOf('HEAD..origin/'); const iVal = listo.indexOf("'validate', '--gates'");
+  const iS = listo.indexOf('await sincronizarEstadoEnRama(m)'); const iDet = listo.indexOf('exigirArbolLimpioYAlDia('); const iVal = listo.indexOf('validarAntesDelCi(');
   assert.ok(iDet > 0 && iDet < iS && iS < iVal, 'pr listo: tras comprobar el desfase y antes de validar');
   const sinc = src.slice(src.indexOf('async function sincronizarEstadoEnRama'));
   assert.match(sinc.slice(0, 300), /reconciliarTareas\(gh, \{ cerrar: true, marcar: true \}\)/);

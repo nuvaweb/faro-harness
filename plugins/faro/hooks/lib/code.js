@@ -243,7 +243,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
   let usoRelacionados = null;                 // base usada en esta ejecucion (para avisar)
   let soloRelacionados = false;               // #107: en local (validate --gates) solo los tests relacionados con el cambio
   let _baseRel;
-  const avisoRelacionados = (b) => `Tests: solo los relacionados con el cambio desde ${b.slice(0, 8)}, los que fallaron primero y parando al primer rojo. \`pr listo\` corre todos los de lo afectado (o: validate --gates --completo).\n`;
+  const avisoRelacionados = (b) => `Tests: solo los relacionados con el cambio desde ${b.slice(0, 8)}, los que fallaron primero y parando al primer rojo. Todos los de lo afectado: validate --gates --completo; la bateria entera, el pipeline.\n`;
   // Commit desde el que la rama se separo de la principal: los tests relacionados se eligen contra el.
   const baseRelacionados = () => {
     if (!soloRelacionados) return null;
@@ -469,7 +469,7 @@ module.exports = function codeModule(ROOT, ctx = {}) {
   const runGates = (op = {}) => {
     sinCache = Boolean(op.sinCache);
     bateriaCompleta = Boolean(op.todas);
-    // #107: pr listo (--completo), --todas y --app corren el conjunto completo, sin atajos.
+    // #107: --completo, --todas y --app corren el conjunto completo, sin atajos.
     soloRelacionados = !(op.completo || op.todas || (op.apps && op.apps.length));
     _baseRel = undefined; usoRelacionados = null;
     _instantanea = undefined; _ficherosCambio = undefined; buildFresco.clear();

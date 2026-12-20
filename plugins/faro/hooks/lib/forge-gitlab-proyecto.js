@@ -127,6 +127,7 @@ module.exports = function (g) {
     for (const r of e.reglas) console.log(`   regla '${r.name}': ${r.approvals_required} requerida(s) · elegibles: ${(r.eligible_approvers || []).map((u) => u.username).join(', ') || '(nadie)'}`);
     const b = POL.bloqueoPorPolitica(m, e.reglas);
     if (b) console.log(POL.pista(b, m.iid));
+    if (e.ci) console.log(`   CI: ${e.ci.estado}${e.ci.motivo ? ` — ${e.ci.motivo}` : ''} · fusion: ${e.ci.fusion.motivo}${e.ci.fusion.autoMerge ? ' · auto-merge activado' : ''}`);
     console.log(`   ${m.web_url}`);
   };
   // pr bypass <iid> --motivo "...": MR bloqueado por una politica de aprobacion que la cuenta puede saltar.
@@ -145,6 +146,7 @@ module.exports = function (g) {
   async function cmdPrVer(iid) {
     const e = await estadoPr(iid);
     if (!e) { console.log(`No encuentro la peticion !${iid}.`); process.exit(1); }
+    try { const c = await estadoCi(iid); if (c && c.ok) e.ci = c; } catch { /* sin motivo: se pinta lo basico */ }
     pintarPr(e);
   }
   async function cmdPrAprobar(iid) {
@@ -205,22 +207,31 @@ module.exports = function (g) {
     return { ok: true, numero, url, sha: (m.body && (m.body.merge_commit_sha || m.body.sha)) || null };
   }
 
-  // Estado del CI de un MR (#289): head_pipeline del MR; si fallo, los jobs fallidos y su failure_reason
-  // (ci_quota_exceeded = sin minutos, no un fallo del codigo). La normalizacion es dominio puro.
+  // Estado del CI de un MR (#289) y POR QUE: head_pipeline del MR (GET del MR: el listado no lo trae) y,
+  // si no esta en verde, sus jobs (GET pipelines/:id/jobs, sin reintentados): en cola sin runner, manuales,
+  // esperando recurso, fallidos con su failure_reason (ci_quota_exceeded = sin minutos). Ademas, por que
+  // la peticion no se fusiona (detailed_merge_status) y si la bloquea una politica que admite bypass
+  // (reglas de aprobacion). La normalizacion es dominio puro (lib/estado-ci.js).
   async function estadoCi(iid) {
-    const mr = await api(`projects/${pid()}/merge_requests/${iid}`);
+    const [mr, ap] = await Promise.all([api(`projects/${pid()}/merge_requests/${iid}`), api(`projects/${pid()}/merge_requests/${iid}/approvals`)]);
     if (mr.sinToken) return { ok: false, sinToken: true };
     if (!mr.ok || !mr.body) return { ok: false, msg: `No pude leer la peticion !${iid} (HTTP ${mr.status}).` };
     const pipeline = mr.body.head_pipeline || null;
-    return { ok: true, sha: mr.body.sha || (pipeline && pipeline.sha) || null, ...(await normalizarPipeline(pipeline)) };
+    const ci = await normalizarPipeline(pipeline);
+    const E = require('./estado-ci.js');
+    const politica = POL.bloqueoPorPolitica(mr.body, ap.ok && ap.body ? ap.body.rules || [] : []);
+    const fusion = E.fusionGitlab(mr.body, { politica });
+    return { ok: true, numero: mr.body.iid, url: mr.body.web_url, rama: mr.body.source_branch, sha: mr.body.sha || (pipeline && pipeline.sha) || null,
+      pipeline: pipeline ? { id: pipeline.id, url: pipeline.web_url || null, estado: pipeline.status } : null, ...ci, fusion, siguiente: E.siguientePaso({ ci, fusion }) };
   }
   async function normalizarPipeline(pipeline) {
-    let jobsFallidos = [];
-    if (pipeline && pipeline.status === 'failed') {
-      const j = await api(`projects/${pid()}/pipelines/${pipeline.id}/jobs?scope[]=failed&per_page=100`);
-      jobsFallidos = j.ok && Array.isArray(j.body) ? j.body : [];
+    let jobs = [];
+    if (pipeline && pipeline.status !== 'success' && pipeline.status !== 'skipped') {
+      const j = await api(`projects/${pid()}/pipelines/${pipeline.id}/jobs?per_page=100&include_retried=false`);
+      jobs = j.ok && Array.isArray(j.body) ? j.body : [];
     }
-    return require('./estado-ci.js').normalizarGitlab({ pipeline, jobsFallidos });
+    const jobsFallidos = jobs.filter((x) => x.status === 'failed' && !x.allow_failure);
+    return require('./estado-ci.js').normalizarGitlab({ pipeline, jobsFallidos, jobs });
   }
   // Lo mismo para un commit concreto (p. ej. la punta de develop al publicar): su ultimo pipeline.
   async function estadoCiCommit(sha) {

@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+## 3.20.0 — 2026-12-20
+
+### Cambiado
+
+- **`pr crear` abre la petición LISTA, sin borrador, cuando el trabajo ya está validado en local.** Antes exige el
+  árbol limpio y la rama al día con main y corre `validate --gates` (tests de lo tocado, typecheck y lint); después
+  sube, la abre lista y activa el auto-merge. El pipeline corre una vez, como comprobación final. El borrador solo
+  añadía espera (subir, validar otra vez, marcarla lista) y, con runner local, la misma batería dos veces en la misma
+  máquina.
+  - `pr listo` (y `pr crear`) validan lo tocado, no todos los tests de lo afectado: `--completo` lo amplía.
+  - `terminar` ya no valida dos veces: pasa `--sin-validar` a `pr crear` porque acaba de hacerlo.
+  - El modo borrador sigue disponible: `flujo.borrador: true` en `faro/config.json`, `FARO_PR_BORRADOR=1` o
+    `pr crear --borrador`; luego `pr listo` la saca con las mismas comprobaciones.
+
+### Añadido
+
+- **`pr estado [<n>] [--esperar [min]]`: el CI de la petición y el MOTIVO, en GitLab y GitHub.** Dice en qué fase
+  está el pipeline y por qué (en cola sin runner libre y cuánto lleva, con las etiquetas que pide; corriendo; jobs
+  manuales sin lanzar; esperando un entorno o recurso; fallo con su `failure_reason`; cancelado), por qué no se
+  fusiona todavía (`detailed_merge_status` en GitLab, `mergeable_state` en GitHub, auto-merge activado o no) y el
+  siguiente paso. Si una política de aprobación admite bypass, lo indica en el acto: se aplica (`pr bypass`, en
+  Chrome, con el motivo de la persona) y se sigue con otra tarea mientras el pipeline va en cola. `--esperar` sondea
+  cada 30 s (20 min por defecto) y para en cuanto hay algo que hacer. `pr crear` y `pr listo` lo sugieren al acabar.
+  - GitLab lee los jobs del pipeline (no solo `head_pipeline.status`) y las reglas de aprobación; GitHub lee la fase
+    de cada check-run (`queued`, `in_progress`, `waiting`), solo los últimos (`filter=latest`), y relee el PR
+    si `mergeable_state` aún no está calculado.
+  - `pr ver` en GitLab añade la línea del CI y de la fusión con su motivo.
+
 ## 3.19.1 — 2026-12-19
 
 ### Corregido
