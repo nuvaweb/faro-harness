@@ -82,3 +82,9 @@ test('los avisos leen los include local y los generadores de pipelines hijo (.gi
   });
   assert.strictEqual(de(CA.avisos(mono), /afectados/i).length, 1);
 });
+
+// Falso positivo visto en el propio repo: pull_request con types y push filtrado a main, con comentarios.
+test('GitHub: push filtrado a main tras un pull_request con types y comentarios no es duplicado', () => {
+  const wf = 'name: ci\r\non:\r\n  pull_request:\r\n    # comentario\r\n    types: [opened, synchronize]\r\n  merge_group:\r\n  push:\r\n    branches: [main]\r\n  workflow_dispatch:\r\njobs:\r\n  t:\r\n    runs-on: ubuntu-latest\r\n    steps:\r\n      - run: gitleaks git .\r\n';
+  assert.deepStrictEqual(CA.avisos(repo({ '.github/workflows/ci.yml': wf })).filter((a) => /duplicad/i.test(a)), []);
+});

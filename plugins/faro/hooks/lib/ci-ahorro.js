@@ -198,8 +198,8 @@ function duplicaGitlab(txt) {
 function duplicaGithub(txt) {
   if (!/\bpull_request\b/.test(txt)) return false;
   if (/^on:\s*\[[^\]]*\bpush\b/m.test(txt) || /^on:\s*push\s*$/m.test(txt)) return true;
-  const m = /^(\s*)push:[ \t]*\r?\n((?:\1[ \t]+\S.*\r?\n?)*)/m.exec(txt);
-  if (!m) return /^(\s*)push:\s*$/m.test(txt);
+  const m = /^([ \t]*)push:[ \t]*\r?\n((?:\1[ \t]+\S.*\r?\n?)*)/m.exec(txt);
+  if (!m) return /^[ \t]*push:[ \t]*$/m.test(txt);
   return !/\b(branches|tags)\s*:/.test(m[2]);
 }
 function revisarEstandares(root) {

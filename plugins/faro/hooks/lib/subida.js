@@ -42,19 +42,24 @@ const ES_TEST = /(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.[cm]?[jt]sx?$|_t
 const PASO_CLAVE = /\b(test|vitest|jest|pytest|lint|eslint|tsc|typecheck|semgrep|gitleaks|osv|audit|coverage)\b/i;
 const UMBRAL = /\b(lines|branches|functions|statements|threshold|fail_under|--cov-fail-under|minimum)\b\s*[:=]?\s*(\d+(?:\.\d+)?)/i;
 
+// La linea sin los literales de cadena ni de regex: un patron citado en un string (un fixture, un mensaje) no es codigo.
+const codigo = (l) => String(l).replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\\n]|\\.)*`/g, "''")
+  .replace(/(^|[(,=:[!&|?;{}]\s*)\/(?![/*])(?:[^/\\\n[]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*/g, "$1''");
 function ciDebilitado(diffs, borrados = []) {
   const out = [];
   for (const { fichero: f, añadidas = [], quitadas = [] } of diffs || []) {
     const ci = ES_CI.test(f); const cfg = ES_CONFIG_TEST.test(f); const test = ES_TEST.test(f);
+    const doc = /\.(md|mdx|txt|rst)$/i.test(f);
     for (const l of añadidas) {
+      const c = codigo(l);
       if ((ci || cfg) && /\|\|\s*(true|:|exit 0)\b/.test(l)) out.push(`${f}: '|| true' oculta el fallo de un paso`);
       if (ci && /allow_failure:\s*true/.test(l)) out.push(`${f}: allow_failure: true (el job puede fallar sin parar el pipeline)`);
       if (ci && /continue-on-error:\s*true/.test(l)) out.push(`${f}: continue-on-error: true (el paso puede fallar sin parar el workflow)`);
       if (ci && /when:\s*manual\b/.test(l)) out.push(`${f}: un job pasa a manual (deja de correr solo)`);
       if ((ci || cfg) && /--passWithNoTests|--no-verify|--skip-tests|-DskipTests/.test(l)) out.push(`${f}: '${l.trim()}' permite pasar sin tests`);
-      if (test && /\b(it|test|describe)\.skip\b|\bx(it|describe)\(|\b(it|test)\.todo\b|@pytest\.mark\.skip|t\.Skip\(/.test(l)) out.push(`${f}: test saltado (.skip) — '${l.trim().slice(0, 80)}'`);
-      if (test && /\b(it|test|describe)\.only\b/.test(l)) out.push(`${f}: .only deja fuera el resto de tests`);
-      if (/eslint-disable|@ts-(ignore|nocheck)|# noqa|nosemgrep|gitleaks:allow/.test(l)) out.push(`${f}: supresion añadida — '${l.trim().slice(0, 80)}'`);
+      if (test && /\b(it|test|describe)\.skip\b|\bx(it|describe)\(|\b(it|test)\.todo\b|@pytest\.mark\.skip|t\.Skip\(/.test(c)) out.push(`${f}: test saltado (.skip) — '${l.trim().slice(0, 80)}'`);
+      if (test && /\b(it|test|describe)\.only\b/.test(c)) out.push(`${f}: .only deja fuera el resto de tests`);
+      if (!doc && /(\/\/|\/\*|#|<!--|--)\s*(eslint-disable|@ts-(ignore|nocheck)|noqa\b|nosemgrep|gitleaks:allow)/.test(c)) out.push(`${f}: supresion añadida — '${l.trim().slice(0, 80)}'`);
     }
     if (ci) for (const l of quitadas) {
       const cmd = l.replace(/^\s*-\s*/, '').trim();

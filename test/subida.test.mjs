@@ -151,3 +151,15 @@ test('workers de los gates: (nucleos-1)/pesados, entre 2 y 8, y FARO_WORKERS man
   assert.strictEqual(G.workersPorPesado({ nucleos: 12, maxPesados: 2, env: { FARO_WORKERS: 'x' } }), 5, 'valor invalido: se ignora');
   assert.match(fs.readFileSync(path.join(HOOKS, 'lib', 'code.js'), 'utf8'), /maxWorkers: workersGates\(\)/, 'code.js usa el reparto, no un 2 fijo');
 });
+
+// Falsos positivos vistos en el propio repo: un patron CITADO en un string (fixture, mensaje), en una regex
+// o en la documentacion no debilita nada; solo cuenta el codigo y las supresiones en comentario.
+test('ciDebilitado: lo citado en strings, regex o .md no cuenta; el comentario real si', () => {
+  assert.deepStrictEqual(S.ciDebilitado([
+    D('CHANGELOG.md', ['- supresiones (`eslint-disable`, `# noqa`, `gitleaks:allow`)']),
+    D('lib/det.js', ["if (/eslint-disable|@ts-(ignore|nocheck)|# noqa|nosemgrep/.test(l)) out.push('x');"]),
+    D('test/a.test.mjs', ["D('src/a.test.ts', [\"  it.skip('x', () => {})\", \"describe.only('y', () => {})\"]),", "  D('src/b.ts', ['// eslint-disable-next-line no-explicit-any']),"]),
+  ]), []);
+  const av = S.ciDebilitado([D('src/b.ts', ['  foo(); // eslint-disable-line']), D('src/c.test.ts', ["  it.only('x', () => {})"])]);
+  assert.strictEqual(av.length, 2, av.join('\n'));
+});
