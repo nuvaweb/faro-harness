@@ -166,4 +166,4 @@ if (require.main === module && process.argv[2] === '--supervisor') {
   }
 }
 
-module.exports = { MARCA_SALIDA, validar, lanzador, ejecutarAsync, ejecutarSync, ejecutarPesado: ejecutarSync };
+module.exports = { MARCA_SALIDA, validar, lanzador, ejecutarAsync, ejecutarSync };

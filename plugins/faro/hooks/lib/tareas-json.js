@@ -25,7 +25,6 @@ const fasesLite = require('./fases-lite.js');
 
 const ID_RE = /^(?:\d+|L-\d+)$/;
 const FICHERO_RE = /^(\d+|L-\d+)\.json$/;
-const DIR_REL = 'gestion/tareas';   // relativa al layout antiguo; la real la da dirRel(root) (#293)
 const dirRel = (root) => require('./paths.js')(root).dir('tareas');
 // Campos que `tarea set` puede cambiar. subtareas es CALCULADO y actualizada la pone el modulo.
 const CAMPOS_EDITABLES = ['estado', 'resultado', 'justificacion', 'objetivo', 'fechas.creada', 'fechas.inicio', 'fechas.objetivo', 'fechas.cerrada'];
@@ -310,7 +309,7 @@ function lineaSegura(valor, max = 200) {
 }
 
 module.exports = {
-  ID_RE, DIR_REL, dirRel, etiqueta, CAMPOS_EDITABLES,
+  ID_RE, dirRel, etiqueta, CAMPOS_EDITABLES,
   leerValido, lineaSegura,
   esquema, esIdValido, rutaTarea, dirTareas, hayTareas, listar, leer,
   validarEstructura, validarReglas, validarTodo, avisos, pendientesDeRevisar,

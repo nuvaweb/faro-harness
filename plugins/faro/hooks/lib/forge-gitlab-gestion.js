@@ -232,7 +232,7 @@ module.exports = function (g) {
   // marcarListo(rama) -> {ok, numero, url, titulo, yaListo, msg}: saca del borrador la MR abierta de la
   // rama quitando el prefijo 'Draft:' del titulo (la forma que GitLab documenta). Desde ahi corre el CI.
   const PREFIJO_BORRADOR = /^\s*(\[draft\]|\(draft\)|draft:|draft\s*-|wip:|\[wip\])\s*/i;
-  async function marcarListo(rama) {
+  async function marcarListo(rama, o = {}) {
     const l = await api(`projects/${pid()}/merge_requests?state=opened&source_branch=${encodeURIComponent(rama)}&per_page=1`);
     if (l.sinToken) return { ok: false, sinToken: true };
     const mr = l.ok && Array.isArray(l.body) ? l.body[0] : null;
@@ -247,7 +247,23 @@ module.exports = function (g) {
     }
     const r = await api(`projects/${pid()}/merge_requests/${mr.iid}`, { method: 'PUT', body: { title: titulo } });
     if (!r.ok) return { ok: false, msg: (r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200))) || `HTTP ${r.status}` };
+    // UN pipeline por subida: si el push de 'pr listo' ya creo uno vivo para HEAD (CI sin regla de borrador,
+    // p. ej. repos que la quitaron), no se lanza otro con el mismo SHA. Con los jobs en manual, si.
+    const vivo = o.sha ? await pipelineVivo(mr.iid, o.sha) : null;
+    if (vivo) return { ok: true, yaListo: false, ...base, pipelineVivo: vivo };
     return { ok: true, yaListo: false, ...base, ...(await lanzarPipeline(mr.iid)) };
+  }
+  const PIPELINE_VIVO = ['created', 'waiting_for_resource', 'preparing', 'pending', 'running', 'success'];
+  async function pipelineVivo(iid, sha) {
+    for (let i = 0; i < 3; i++) {
+      const u = await api(`projects/${pid()}/merge_requests/${iid}/pipelines?per_page=1`);
+      const ult = u.ok && Array.isArray(u.body) ? u.body[0] : null;
+      if (!ult || ult.sha !== sha || !PIPELINE_VIVO.includes(ult.status)) return null;
+      // 'created' recien subido puede acabar en 'manual' (regla de borrador): se espera a que se asiente.
+      if (ult.status !== 'created') return ult.web_url || true;
+      await new Promise((res) => setTimeout(res, 3000));
+    }
+    return null;
   }
   // Quitar el borrador NO lanza pipeline en GitLab: el del borrador se queda con los jobs manuales (ver
   // lib/ci-ahorro.js) y el MR bloqueado. Se pide uno nuevo del MR, ya sin borrador. Si falla, se avisa.

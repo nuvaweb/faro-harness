@@ -177,42 +177,4 @@ function siguientePaso({ ci, fusion }) {
   return fusion ? fusion.accion : 'esperar';
 }
 
-// ---- Decision del ciclo (#289): faro/config.json > validacion = ci | local | ambos (sin clave: local) ----
-const MODOS = new Set(['ci', 'local', 'ambos']);
-const modoValidacion = (meta) => (meta && MODOS.has(meta.validacion) ? meta.validacion : 'local');
-const consultaCi = (modo) => modo === 'ci' || modo === 'ambos';
-const lista = (f) => (f && f.length ? ` (${f.join(', ')})` : '');
-
-// ramas: [{rama, estado, fallidos}] con el estado del CI de su PR/MR (null si no se consulto).
-// argsLocal: los args de validate local, o una funcion (ramasQueEntran) => args para medirlos solo
-// sobre lo que de verdad se integra.
-// -> { integrar, excluidas, args (null si no entra nada), avisos }
-function decidirConsolidar({ modo, ramas = [], argsLocal: al }) {
-  const argsDe = (integrar) => (typeof al === 'function' ? al(integrar) : al);
-  if (!consultaCi(modo)) { const integrar = ramas.map((x) => x.rama); return { integrar, excluidas: [], args: argsDe(integrar), avisos: [] }; }
-  const avisos = []; const integrar = []; const excluidas = []; let respaldo = false;
-  for (const x of ramas) {
-    if (x.estado === 'rojo') { excluidas.push(x); avisos.push(`✖ ${x.rama}: CI en rojo${lista(x.fallidos)}. No entra hasta que pase.`); continue; }
-    if (x.estado === 'pendiente') { excluidas.push(x); avisos.push(`⏳ ${x.rama}: CI en curso. No entra hasta que termine.`); continue; }
-    integrar.push(x.rama);
-    if (x.estado === 'sin-cuota') { respaldo = true; avisos.push(`⚠ ${x.rama}: la forja no tiene minutos de CI (cuota agotada, no es un fallo del código). Valido en local la suite completa.`); }
-    else if (x.estado !== 'verde') { respaldo = true; avisos.push(`ⓘ ${x.rama}: sin CI en la forja. Valido en local la suite completa.`); }
-  }
-  if (!integrar.length) return { integrar, excluidas, args: null, avisos };
-  if (respaldo) return { integrar, excluidas, args: ['validate', '--todas'], avisos };
-  if (modo === 'ci') { avisos.push('✅ CI verde en la forja: no repito la suite en local (solo el ciclo).'); return { integrar, excluidas, args: ['validate'], avisos }; }
-  return { integrar, excluidas, args: argsDe(integrar), avisos };
-}
-
-// publicar: la suite completa local se mantiene (lleva el commit de archivado que el CI no ha visto);
-// en ci/ambos, ademas, el CI de develop en rojo bloquea.
-function decidirPublicar({ modo, estado, fallidos = [] }) {
-  if (!consultaCi(modo) || !estado) return { bloquear: false, aviso: null };
-  if (estado === 'rojo') return { bloquear: true, aviso: `El CI de develop está en rojo${lista(fallidos)}. No publico hasta que pase.` };
-  if (estado === 'sin-cuota') return { bloquear: false, aviso: 'La forja no tiene minutos de CI (cuota agotada). Publico con la validación local completa.' };
-  if (estado === 'pendiente') return { bloquear: false, aviso: 'El CI de develop sigue en curso. Publico con la validación local completa.' };
-  if (estado === 'sin-ci') return { bloquear: false, aviso: 'develop no tiene CI en la forja. Publico con la validación local completa.' };
-  return { bloquear: false, aviso: null };
-}
-
-module.exports = { ESTADOS, normalizarGithub, normalizarGitlab, fallidosGithub, motivoPendienteGithub, motivoPendienteGitlab, fusionGitlab, fusionGithub, siguientePaso, RE_FACTURACION, modoValidacion, consultaCi, decidirConsolidar, decidirPublicar };
+module.exports = { ESTADOS, normalizarGithub, normalizarGitlab, fallidosGithub, motivoPendienteGithub, motivoPendienteGitlab, fusionGitlab, fusionGithub, siguientePaso, RE_FACTURACION };

@@ -20,7 +20,6 @@ const tareas = require('./tareas-json.js');
 const fasesLite = require('./fases-lite.js');
 
 const ESTADOS = ['pendiente', 'en_curso', 'hecha', 'descartada', 'bloqueada'];
-const FICHERO_REL = 'gestion/resumen.json';   // relativa al layout antiguo; la real, ficheroRel(root) (#293)
 const ficheroRel = (root) => require('./paths.js')(root).ruta('gestion/resumen.json');
 const rutaResumen = (root) => path.join(root, ...ficheroRel(root).split('/'));
 
@@ -108,4 +107,4 @@ function cli(root, argv) {
   return 0;
 }
 
-module.exports = { FICHERO_REL, ficheroRel, ESTADOS, construir, serializar, escribir, comprobar, aviso, cli };
+module.exports = { ficheroRel, ESTADOS, construir, serializar, escribir, comprobar, aviso, cli };

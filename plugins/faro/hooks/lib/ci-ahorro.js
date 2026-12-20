@@ -126,40 +126,101 @@ function jobE2eGitlab(e, { rama, install, citar = (x) => x }) {
 // Probar el MR contra la principal ACTUAL (no contra la de cuando se abrio): lo hace la forja, no el YAML.
 const AVISO_MERGED_RESULTS = 'Commits desfasados: activa «Merged results pipelines» (Settings > Merge requests) para que el pipeline del MR pruebe el resultado de fusionarlo con la principal actual; con Premium, «Merge trains» encola las fusiones y prueba cada una sobre las anteriores. Es un ajuste del proyecto: lo decide quien lo administra.';
 
-function revisarGitlab(txt) {
+// La regla de borrador solo se exige si el repo trabaja en borrador (flujo.borrador: true): por defecto
+// 'pr crear' abre la peticion lista tras validar en local, y el CI corre una vez sin esa regla.
+function revisarGitlab(txt, { borrador = false } = {}) {
   const out = [];
   if (RE_DEVELOP.test(txt)) out.push(AVISO_DEVELOP('.gitlab-ci.yml'));
   if (!/auto_cancel/.test(txt) || !/interruptible:\s*true/.test(txt)) out.push('.gitlab-ci.yml no cancela el pipeline superado: añade workflow:rules:auto_cancel (on_new_commit: interruptible en los MR) y default:interruptible: true.');
-  if (!/CI_MERGE_REQUEST_DRAFT/.test(txt)) out.push('.gitlab-ci.yml lanza toda la batería en los MR en borrador: con $CI_MERGE_REQUEST_DRAFT == "true", deja los jobs pesados en when: manual (no en never: el pipeline verde dejaría fusionar sin gates).');
+  if (borrador && !/CI_MERGE_REQUEST_DRAFT/.test(txt)) out.push('.gitlab-ci.yml lanza toda la batería en los MR en borrador: con $CI_MERGE_REQUEST_DRAFT == "true", deja los jobs pesados en when: manual (no en never: el pipeline verde dejaría fusionar sin gates).');
   return out;
 }
 
-function revisarGithub(nombre, txt) {
+function revisarGithub(nombre, txt, { borrador = false } = {}) {
   if (!/pull_request\b/.test(txt)) return [];
   const out = [];
   if (!/cancel-in-progress/.test(txt)) out.push(`${nombre} no cancela el run superado de un PR: añade concurrency con cancel-in-progress en pull_request.`);
-  if (!/\.draft\b/.test(txt)) out.push(`${nombre} corre los jobs en PR en borrador: añade if: !github.event.pull_request.draft y el evento ready_for_review.`);
+  if (borrador && !/\.draft\b/.test(txt)) out.push(`${nombre} corre los jobs en PR en borrador: añade if: !github.event.pull_request.draft y el evento ready_for_review.`);
   if (RE_DEVELOP.test(txt)) out.push(AVISO_DEVELOP(nombre));
   return out;
 }
 
-function avisos(root) {
+function avisos(root, { borrador = false } = {}) {
   const out = [];
   const leer = (p) => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
   const gl = leer(path.join(root, '.gitlab-ci.yml'));
-  if (gl) out.push(...revisarGitlab(gl));
+  if (gl) out.push(...revisarGitlab(gl, { borrador }));
   const dir = path.join(root, '.github', 'workflows');
   let ficheros = [];
   try { ficheros = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)); } catch { /* sin workflows */ }
   for (const f of ficheros) {
     const txt = leer(path.join(dir, f));
-    if (txt) out.push(...revisarGithub(`.github/workflows/${f}`, txt));
+    if (txt) out.push(...revisarGithub(`.github/workflows/${f}`, txt, { borrador }));
   }
   const e = e2e(root);
-  const textos = [gl || '', ...ficheros.map((f) => leer(path.join(dir, f)) || '')].join('\n');
+  const textos = textosCi(root).join('\n');
   if (e && (gl || ficheros.length) && !textos.includes(e.script)) out.push(`El repo tiene e2e (${e.script}) y el CI no los corre: deben correr al integrarse en main (y a mano), no en cada MR. \`harness.js ci\` genera ese job en un CI nuevo.`);
+  out.push(...revisarEstandares(root));
   out.push(...revisarTestsDb(root));
   out.push(...revisarReparto(root));
+  return out;
+}
+
+// Job de SECRETOS del CI generado: gitleaks (version fijada) sobre los commits del MR/PR o del push, sin
+// instalar el proyecto. Complementa el escaneo local previo al commit, que se salta con --no-verify.
+const GITLEAKS = '8.30.1';
+// Fijados por contenido, no por etiqueta (una etiqueta o un asset se pueden mover): digest de la imagen y SHA256
+// del tarball de la release, comprobados contra gitleaks_8.30.1_checksums.txt.
+const GITLEAKS_IMAGEN = 'ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f';
+const GITLEAKS_SHA256 = '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb';
+const ZEROS = '0000000000000000000000000000000000000000';
+function jobSecretosGitlab(reglas) {
+  const rango = `if [ -n "$CI_MERGE_REQUEST_DIFF_BASE_SHA" ]; then R="$CI_MERGE_REQUEST_DIFF_BASE_SHA..HEAD"; elif [ -n "$CI_COMMIT_BEFORE_SHA" ] && [ "$CI_COMMIT_BEFORE_SHA" != "${ZEROS}" ]; then R="$CI_COMMIT_BEFORE_SHA..HEAD"; else R=""; fi; gitleaks git . --redact --no-banner \${R:+--log-opts="$R"}`;
+  return ['', 'secretos:', '  stage: gates', '  image:', `    name: ${GITLEAKS_IMAGEN}`, '    entrypoint: [""]',
+    '  variables:', '    GIT_DEPTH: "0"', '  timeout: 10m', '  script:', `    - '${rango.replace(/'/g, "''")}'`, ...reglas];
+}
+function jobSecretosGithub(checkout) {
+  const rango = "${{ github.event_name == 'pull_request' && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) || github.event.before && github.event.before != '" + ZEROS + "' && format('{0}..{1}', github.event.before, github.sha) || '' }}";
+  return ['  secretos:', '    runs-on: ubuntu-latest', '    timeout-minutes: 10', '    permissions:', '      contents: read', '    steps:', `      - uses: ${checkout}`, '        with:', '          fetch-depth: 0', '          persist-credentials: false',
+    '      - env:', `          RANGO: "${rango}"`, '        run: |',
+    `          curl -sSfL -o /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS}/gitleaks_${GITLEAKS}_linux_x64.tar.gz`,
+    `          echo '${GITLEAKS_SHA256}  /tmp/gitleaks.tgz' | sha256sum -c -`,
+    '          tar -xzf /tmp/gitleaks.tgz gitleaks',
+    '          ./gitleaks git . --redact --no-banner ${RANGO:+--log-opts="$RANGO"}'];
+}
+
+// --- Estandares de un CI de MR (lo que el generado ya cumple) -------------------------------------------
+// Un pipeline por cambio: GitLab corre el de rama Y el de MR si las reglas admiten los dos (dobles minutos en
+// cada push); GitHub igual con push sin filtrar ramas + pull_request. La cache de GitLab es pull-push por
+// defecto: cada job vuelve a subirla al terminar; solo debe subirla el job que la produce. Y el escaneo de
+// secretos en cada MR (un hook local se salta con --no-verify; publicado un secreto, hay que rotarlo).
+const ESCANEO_SECRETOS = /gitleaks|trufflehog|Secret-Detection|secret_detection|detect-secrets|ggshield|secretlint/i;
+const RAMA_PRINCIPAL_RE = /CI_COMMIT_BRANCH\s*==\s*(\$CI_DEFAULT_BRANCH|["']?(main|master)["']?)\b/;
+function duplicaGitlab(txt) {
+  if (!/merge_request_event/.test(txt) || /CI_OPEN_MERGE_REQUESTS/.test(txt)) return false;
+  const conRama = txt.split(/\r?\n/).filter((l) => /^\s*-?\s*if:/.test(l) && /\$CI_COMMIT_BRANCH\b/.test(l));
+  return conRama.some((l) => !RAMA_PRINCIPAL_RE.test(l));
+}
+function duplicaGithub(txt) {
+  if (!/\bpull_request\b/.test(txt)) return false;
+  if (/^on:\s*\[[^\]]*\bpush\b/m.test(txt) || /^on:\s*push\s*$/m.test(txt)) return true;
+  const m = /^([ \t]*)push:[ \t]*\r?\n((?:\1[ \t]+\S.*\r?\n?)*)/m.exec(txt);
+  if (!m) return /^[ \t]*push:[ \t]*$/m.test(txt);
+  return !/\b(branches|tags)\s*:/.test(m[2]);
+}
+function revisarEstandares(root) {
+  const out = [];
+  const gl = textosGitlab(root);
+  const gh = workflowsGithub(root);
+  if (!gl.length && !gh.length) return out;
+  const glTxt = gl.join('\n');
+  if (gl.length && duplicaGitlab(glTxt)) out.push('El CI de GitLab lanza pipelines DUPLICADOS: con un MR abierto, cada push corre el de rama y el de MR. En workflow:rules, tras el de MR: - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS / when: never (o ramas solo la principal).');
+  for (const w of gh) if (duplicaGithub(w.txt)) out.push(`${w.nombre} lanza runs DUPLICADOS: push sin filtrar ramas + pull_request corre dos veces cada push de un PR. Limita push a la principal (push: branches: [main]).`);
+  if (gl.length) {
+    const caches = (glTxt.match(/^\s*cache:\s*$/gm) || []).length;
+    if (caches >= 2 && !/^\s*policy:\s*pull\s*$/m.test(glTxt)) out.push('La caché de GitLab es pull-push en todos los jobs (el valor por defecto): cada job la vuelve a subir al terminar. Déjala en policy: pull en los que solo la leen y pull-push solo en el que la produce (instalación, o la rama principal).');
+  }
+  if (!ESCANEO_SECRETOS.test(glTxt + '\n' + gh.map((w) => w.txt).join('\n'))) out.push('El CI no busca secretos en los MR: añade un job de gitleaks sobre los commits del MR (o la plantilla Jobs/Secret-Detection de GitLab / la protección de push de GitHub). El hook local se salta con --no-verify y un secreto publicado hay que rotarlo. `harness.js ci` lo genera en un CI nuevo.');
   return out;
 }
 
@@ -217,14 +278,42 @@ function paquetes(root) {
   visitar('', 0);
   return out;
 }
-function textosCi(root) {
-  const out = [];
-  try { out.push(fs.readFileSync(path.join(root, '.gitlab-ci.yml'), 'utf8')); } catch { /* sin GitLab */ }
+// Todo el texto del CI: .gitlab-ci.yml, sus include local (uno de primer nivel, sin comodines), lo que hay en
+// .gitlab/ (generadores de pipelines hijo: .mjs/.js que imprimen el YAML) y los workflows de GitHub.
+function textosGitlab(root) {
+  const leer = (r) => { try { return fs.readFileSync(path.join(root, r), 'utf8'); } catch { return null; } };
+  const raiz = leer('.gitlab-ci.yml');
+  if (raiz == null) return [];
+  const out = [raiz];
+  const vistos = new Set(['.gitlab-ci.yml']);
+  for (const m of raiz.matchAll(/^\s*-?\s*local:\s*['"]?\/?([^\s'"#*]+)['"]?/gm)) {
+    if (vistos.has(m[1])) continue;
+    vistos.add(m[1]);
+    const t = leer(m[1]);
+    if (t != null) out.push(t);
+  }
+  const recorrer = (rel, prof) => {
+    let es = [];
+    try { es = fs.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch { return; }
+    for (const e of es) {
+      const r = `${rel}/${e.name}`;
+      if (e.isDirectory()) { if (prof < 2 && !/^(issue_templates|merge_request_templates|node_modules)$/.test(e.name)) recorrer(r, prof + 1); continue; }
+      if (!vistos.has(r) && /\.(ya?ml|[cm]?js)$/.test(e.name)) { vistos.add(r); const t = leer(r); if (t != null) out.push(t); }
+    }
+  };
+  recorrer('.gitlab', 0);
+  return out;
+}
+function workflowsGithub(root) {
   const dir = path.join(root, '.github', 'workflows');
   let fs_ = [];
   try { fs_ = fs.readdirSync(dir).filter((f) => /\.ya?ml$/.test(f)); } catch { /* sin workflows */ }
-  for (const f of fs_) { try { out.push(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { /* ilegible */ } }
+  const out = [];
+  for (const f of fs_) { try { out.push({ nombre: `.github/workflows/${f}`, txt: fs.readFileSync(path.join(dir, f), 'utf8') }); } catch { /* ilegible */ } }
   return out;
+}
+function textosCi(root) {
+  return [...textosGitlab(root), ...workflowsGithub(root).map((w) => w.txt)];
 }
 // Lineas de CI que lanzan tests (pnpm/npm/yarn/turbo/nx run test, vitest, jest).
 const LANZA_TEST = /\b(vitest|jest)\b|\b(pnpm|npm|yarn|bun|turbo|nx)\b[^\n#]*\btest\b/;
@@ -285,6 +374,37 @@ function revisarReparto(root) {
     if (lineas.length && fuera.length) {
       out.push(`Hay paquetes con tests fuera de todos los jobs del CI: ${fuera.slice(0, 8).join(', ')}${fuera.length > 8 ? ` y ${fuera.length - 8} más` : ''}. Sus tests no corren en ningún pipeline: añádelos a un grupo o crea un job de «resto» (--filter "!<grupo>"...).`);
     }
+  }
+  out.push(...menosTrabajo(root, pkgs, mono, lineas));
+  return out;
+}
+
+// Que los tests hagan MENOS trabajo (lo que mas ahorra, y es gratis):
+//  - monorepo con turbo: solo los paquetes afectados por el cambio (--affected o --filter=...[base]);
+//  - vitest en CI con los workers limitados: turbo lanza varios paquetes a la vez y cada vitest abre
+//    nucleos-1 hilos; sobresuscrito, el runner tarda mas (y en GitLab compartido se queda sin memoria).
+const AFECTADOS = /--affected\b|--filter(?:=|\s+)["']?\.\.\.\[|--since\b/;
+const LIMITA_WORKERS = /\bmaxWorkers\b|--max-workers\b|\bmaxThreads\b|\bmaxForks\b|--poolOptions\.\w+\.max|\bsingleThread\b|\bsingleFork\b|--no-file-parallelism|fileParallelism\s*:\s*false|\bturbo\b[^\n#]*--concurrency(?:=|\s+)['"]?[1-4]\b/;
+function configsVitest(root, pkgs) {
+  const out = [];
+  for (const dir of ['.', ...pkgs.map((p) => p.dir)]) {
+    let fs_ = [];
+    try { fs_ = fs.readdirSync(path.join(root, dir)).filter((f) => /^(vitest|vite)\.(config|workspace)\.[cm]?[jt]s$|^vitest\.workspace\.[cm]?[jt]s$/.test(f)); } catch { /* sin carpeta */ }
+    for (const f of fs_) { try { out.push(fs.readFileSync(path.join(root, dir, f), 'utf8')); } catch { /* ilegible */ } }
+  }
+  return out;
+}
+function menosTrabajo(root, pkgs, mono, lineas) {
+  const out = [];
+  if (!lineas.length) return out;
+  const turbo = fs.existsSync(path.join(root, 'turbo.json'));
+  const lTurbo = lineas.filter((l) => /\bturbo\b/.test(l));
+  if (mono && turbo && lTurbo.length && !lTurbo.some((l) => AFECTADOS.test(l))) {
+    out.push('Los tests del CI corren en TODOS los paquetes del monorepo: con turbo, corre solo los afectados por el cambio (turbo run test --affected; en GitLab exporta TURBO_SCM_BASE=$CI_MERGE_REQUEST_DIFF_BASE_SHA y TURBO_SCM_HEAD=$CI_COMMIT_SHA y trae la historia hasta la base: con un clon superficial turbo da por cambiados TODOS los paquetes, p. ej. GIT_DEPTH: 0 o git fetch de la base). En main, la suite completa.');
+  }
+  const vitest = pkgs.some((p) => /\bvitest\b/.test(p.test)) || lineas.some((l) => /\bvitest\b/.test(l));
+  if (mono && vitest && !lineas.some((l) => LIMITA_WORKERS.test(l)) && !configsVitest(root, pkgs).some((t) => LIMITA_WORKERS.test(t))) {
+    out.push('Vitest corre en CI sin limite de workers: cada proceso abre nucleos-1 hilos y, con turbo en paralelo, el runner se sobresuscribe (mas lento y sin memoria). Limitalo en CI: maxWorkers: process.env.CI ? 2 : undefined en vitest.config (o -- --maxWorkers=2 en el job, o baja la concurrencia de turbo con --concurrency).');
   }
   return out;
 }
@@ -375,4 +495,4 @@ export async function plantilla(ext, crear) {
 }
 `;
 
-module.exports = { revisarReparto, e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, traerBaseGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
+module.exports = { jobSecretosGitlab, jobSecretosGithub, GITLEAKS, revisarEstandares, revisarReparto, e2e, comandosE2e, jobE2eGitlab, soloDocsPushGithub, AVISO_MERGED_RESULTS, enfocarTests, GLOBAL_TESTS, SI_BORRADOR, TIMEOUT_MIN, AVISO_CACHE_PROTEGIDA, CACHE_DB, PLANTILLA_DB, baseDeDatos, plantillaDbJs, workflowGitlab, reglasGitlab, soloDocsGitlab, traerBaseGitlab, soloDocsGithub, SI_HAY_CODIGO_GH, revisarGitlab, revisarGithub, avisos };
