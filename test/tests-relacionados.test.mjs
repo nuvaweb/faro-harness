@@ -1,6 +1,6 @@
 // #107 — En local, el gate de tests corre solo los tests RELACIONADOS con el cambio (vitest --changed,
 // jest --changedSince), los que fallaron la vez anterior primero (caché de resultados del runner) y para al
-// primer rojo. `pr listo`, --todas y --app corren el conjunto completo. Un verde de «solo relacionados» nunca
+// primer rojo. --completo, --todas y --app corren el conjunto completo. Un verde de «solo relacionados» nunca
 // vale como verde completo en la caché de gates.
 import { test, after } from 'node:test';
 import assert from 'node:assert';
@@ -70,10 +70,10 @@ test('caché: un verde de «solo relacionados» no vale como verde completo, y c
   assert.notStrictEqual(f(rel), f(otra));
 });
 
-test('validate --gates por defecto usa relacionados; --completo, --todas y --app no; pr listo valida con --completo', () => {
+test('validate --gates por defecto usa relacionados; --completo, --todas y --app no; antes del CI se valida lo tocado y --completo lo amplia', () => {
   const h = fs.readFileSync(path.join(HOOKS, 'harness.js'), 'utf8');
   assert.match(h, /completo: a\.includes\('--completo'\)/, 'opcionesGates entiende --completo');
-  assert.match(h, /\[__filename, 'validate', '--gates', '--completo'\]/, 'pr listo corre el conjunto completo');
+  assert.match(h, /\[__filename, 'validate', '--gates', \.\.\.\(completo \? \['--completo'\] : \[\]\)\]/, 'antes del CI: validate --gates, y --completo solo si se pide');
   const c = fs.readFileSync(path.join(HOOKS, 'lib', 'code.js'), 'utf8');
   assert.match(c, /relacionados: baseRelacionados\(\)/, 'el gate de tests recibe la base de relacionados');
   assert.match(c, /op\.completo \|\| op\.todas \|\| \(op\.apps && op\.apps\.length\)/, 'sin atajos con --completo, --todas o --app');

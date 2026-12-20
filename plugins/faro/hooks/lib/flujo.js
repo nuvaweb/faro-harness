@@ -17,8 +17,9 @@
 const fs = require('fs');
 const path = require('path');
 
-// borrador (#CI): 'pr crear' abre la peticion en BORRADOR; los push no lanzan el CI hasta 'pr listo'.
-const DEFECTO = Object.freeze({ rama_principal: 'main', auto_merge: true, metodo_merge: 'squash', borrador: true });
+// borrador: false por defecto. 'pr crear' valida en local y abre la peticion LISTA; el pipeline es la
+// comprobacion final. Con true vuelve el modo antiguo: se abre en borrador y 'pr listo' la saca.
+const DEFECTO = Object.freeze({ rama_principal: 'main', auto_merge: true, metodo_merge: 'squash', borrador: false });
 const METODOS = Object.freeze(['squash', 'merge', 'rebase']);
 
 // Tipos Conventional: ramas, commits, titulos de PR y versiones comparten UNA nomenclatura.
