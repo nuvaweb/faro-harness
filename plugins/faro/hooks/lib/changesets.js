@@ -250,7 +250,7 @@ function planInit(root, { ramaPrincipal = 'main', gestor = 'npm', forja = null }
   if (!fs.existsSync(path.join(root, DIR, 'README.md'))) crear.push({ rel: `${DIR}/README.md`, texto: README });
   const instalar = gestor === 'pnpm' ? 'pnpm add -Dw @changesets/cli' : gestor === 'yarn' ? 'yarn add -D -W @changesets/cli' : 'npm i -D @changesets/cli';
   const pasos = [`Instala la herramienta: ${instalar}`];
-  if (forja === 'github') pasos.push("CI: en main, changesets/action abre el PR de release ('changeset version'). Necesita 'Allow GitHub Actions to create and approve pull requests' (harness.js forja ajustes --aplicar --permitir-pr-de-actions; tambien deja a Actions aprobar PR) o un token de GitHub App como secreto.");
+  if (forja === 'github') pasos.push("CI: en main, changesets/action abre el PR de release ('changeset version'); si la politica de Actions no admite acciones de terceros, un paso con git + gh (como scripts/release-ci.js pr-release de faro-harness). Necesita 'Allow GitHub Actions to create and approve pull requests' (harness.js forja ajustes --aplicar --permitir-pr-de-actions; tambien deja a Actions aprobar PR) o un token de GitHub App como secreto.");
   else if (forja === 'gitlab') pasos.push("CI: en main, un job ejecuta 'changeset version' y abre la MR de release con un token de proyecto (rol Developer, scope write_repository + api) guardado como variable protegida.");
   const sinNombre = lista.length ? [] : ['No encuentro paquetes con nombre (package.json > name): Changesets los necesita.'];
   return { crear, pasos, paquetes: lista, avisos: sinNombre };
