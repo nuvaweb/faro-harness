@@ -61,4 +61,9 @@ function comentario(v, { sha = '', sinValidar = false, avisos = [] } = {}) {
   return l.join('\n');
 }
 
-module.exports = { MARCA, resumenGates, comentario, lineaResumen };
+// SIN ENLACE DE SESION: la linea 'Claude-Session: https://claude.ai/code/...' solo la abre quien lanzo la sesion;
+// para el resto del equipo es ruido. Lo que sirve en la peticion es la constancia de arriba (pruebas y resultado).
+const RE_SESION = /^[ \t]*Claude-Session:[^\n]*\n?/gim;
+const sinSesion = (texto) => String(texto || '').replace(RE_SESION, '').replace(/\n{3,}/g, '\n\n').trimEnd();
+
+module.exports = { MARCA, resumenGates, comentario, lineaResumen, sinSesion };

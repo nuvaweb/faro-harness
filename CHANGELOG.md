@@ -17,6 +17,8 @@
   Al subir commits nuevos a una petición ya abierta se deja una constancia nueva. GitLab comenta en la MR y
   GitHub en el PR (`comentarPeticion`, nueva operación del contrato de forja). Se apaga con
   `flujo.constancia_validacion: false`.
+- `pr crear` quita del cuerpo de la petición la línea `Claude-Session: https://claude.ai/code/...`: solo la abre
+  quien lanzó la sesión y para el resto del equipo es ruido. Lo que queda en la MR/PR son las pruebas y su resultado.
 
 ## 3.23.0 — 2026-12-21
 

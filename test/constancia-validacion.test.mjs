@@ -66,6 +66,12 @@ test('subida: registrar guarda el detalle de los gates y leerValidacion lo devue
   assert.ok(S.validado(dir, 'abc'), 'el aviso de push sigue funcionando');
 });
 
+test('sinSesion: quita la linea Claude-Session del cuerpo de la peticion y deja el resto', () => {
+  const t = C.sinSesion('## Qué cambia\n\n- algo\n\nClaude-Session: https://claude.ai/code/abc\n');
+  assert.strictEqual(t, '## Qué cambia\n\n- algo');
+  assert.match(leer('harness.js'), /let cuerpoBase = constanciaMod\(\)\.sinSesion\(cuerpo\)/);
+});
+
 test('cableado: validate registra el detalle; pr crear y pr listo dejan la constancia; ambas forjas comentan la peticion', () => {
   const h = leer('harness.js');
   assert.match(h, /gatesConstancia = constanciaMod\(\)\.resumenGates\(_gr\)/);

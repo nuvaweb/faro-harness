@@ -4114,7 +4114,7 @@ async function cmdPrCrear(m) {
   // BUG -> FIX con su estandar (#74): la peticion de una rama de bug lleva Causa · Arreglo · Test, que
   // es lo que el comentario de cierre copia a la tarea. Si ya las trae, no se tocan.
   const prefijo = String(head).split('/')[0];
-  let cuerpoBase = cuerpo;
+  let cuerpoBase = constanciaMod().sinSesion(cuerpo); // sin el enlace de sesion: la constancia lleva las pruebas
   if ((TIPO_RAMA_A_ISSUE[prefijo] || {}).tipo === 'bug' && !/^#{1,4}\s*Causa\s*$/im.test(cuerpo)) {
     cuerpoBase = `${String(cuerpo).trimEnd()}${cuerpo ? '\n\n' : ''}## Causa\n\n<que lo provocaba>\n\n## Arreglo\n\n<que se cambio>\n\n## Test\n\n<test de regresion que falla sin el arreglo y pasa con el>`;
   }
