@@ -158,6 +158,21 @@ auto-merge y el método de merge se configuran en `faro/config.json > "flujo"`.
 comentario con el SHA validado en local, cada gate y su resultado, y los avisos de la subida: quien aprueba lo lee
 en la petición sin repetir nada. Se apaga con `flujo.constancia_validacion: false`.
 
+**Historial de estado (`harness.js status`).** El estado deja de depender de editar ESTADO.md en cada rama:
+- `faro/status/events/<fecha>-<rama>.jsonl` (versionado): un fichero por rama, solo se añaden líneas, así que dos
+  peticiones nunca chocan. Quien clona el repo ve todo lo hecho sin red. Eventos: validaciones locales (SHA, gates,
+  caché), peticiones abiertas y listas, notas, decisiones y bloqueos.
+- Lo que pasa mientras se trabaja se apunta en el directorio de git (no ensucia el árbol). `pr crear` y `pr listo`
+  lo vuelcan en un commit aparte que solo toca `faro/status/events`: la validación local sigue valiendo.
+- `status.json` (en el directorio de git, fuera del árbol): instantánea derivada de los eventos, de las fases de
+  STATUS.md y de la caché de la forja. `status --json` la imprime; `status --history` filtra por tarea, fecha,
+  tipo o rama.
+- faro/STATUS.md es la vista para personas: la prosa la escribe el agente y `status write` regenera solo el bloque
+  entre `<!-- faro:auto -->` y `<!-- /faro:auto -->`.
+- Proyectos ya en marcha: el primer volcado empieza con un evento `baseline` con las fases y tareas de su ESTADO.md.
+  Nada se renombra; `status migrate` enseña el plan para pasar a `faro/` (y `--aplicar` lo hace, en su propio PR).
+- Se apaga con `status_historial: false` en la config.
+
 **Conflictos de fusión.**
 - Antes de validar, `pr crear` y `pr listo` comprueban la rama contra `origin/main`:
   - **Tren de fusión activo** en GitLab (*merged results pipelines* + *merge trains*): ir por detrás sin conflictos no

@@ -2940,7 +2940,7 @@ function cmdValidate() {
   }
   // HEAD validado (lib/subida.js): con gates y el arbol limpio, lo validado es exactamente HEAD. El aviso de
   // 'git push' manual (pre-bash) lo consulta: subir algo sin validar puede costar un pipeline rojo.
-  { const _o = opcionesGates(); if (_o.gates || _o.todas || _o.apps.length) { try { if (!git('status', '--porcelain')) subidaMod().registrar(ROOT, git('rev-parse', 'HEAD'), { gates: gatesConstancia || [], alcance: notaGates.trim(), completo: _o.completo || process.argv.includes('--completo') }); } catch { /* opcional */ } } }
+  { const _o = opcionesGates(); if (_o.gates || _o.todas || _o.apps.length) { try { if (!git('status', '--porcelain')) { const _d = { gates: gatesConstancia || [], alcance: notaGates.trim(), completo: _o.completo || process.argv.includes('--completo') }; const _sha = git('rev-parse', 'HEAD'); subidaMod().registrar(ROOT, _sha, _d); statusCli().anotarValidacion(ctxStatus(), { sha: _sha, ..._d }); } } catch { /* opcional */ } } }
   process.stdout.write(`VALIDACION OK: faseo, funcional, nombrado y frontmatter de specs en regla.\n${notaGates}${flowBlock}`);
 }
 
@@ -3642,6 +3642,10 @@ function iacGates(plan) {
 // En un MR en borrador quedan manuales (ver lib/ci-ahorro.js): no gastan minutos hasta que hace falta.
 const ciAhorro = () => require(path.join(__dirname, 'lib', 'ci-ahorro.js'));
 const subidaMod = () => require(path.join(__dirname, 'lib', 'subida.js'));
+// HISTORIAL DE ESTADO (#130, lib/status*.js): eventos por rama en faro/status/events (versionado, sin
+// conflictos) + instantanea status.json fuera del arbol. 'pr crear'/'pr listo' vuelcan lo apuntado.
+const statusCli = () => require(path.join(__dirname, 'lib', 'status-cli.js'));
+const ctxStatus = () => ({ root: ROOT, git, gitWrite, estadoFile: ESTADO_FILE, leerCacheTareas, subida: subidaMod(), cfg: FLUJO.leerConfig(ROOT) || {}, out: (t) => console.log(t) });
 const constanciaMod = () => require(path.join(__dirname, 'lib', 'constancia.js'));
 const GITLAB_REGLAS = ciAhorro().reglasGitlab(RAMA_PRINCIPAL);
 // CACHE en GitLab (#18): una entrada = forma de mapa (la de siempre); varias = lista. La de dependencias va
@@ -4088,6 +4092,11 @@ async function cmdPrCrear(m) {
   if (!borrador) exigirArbolLimpioYAlDia('No abro la peticion', { tren: Boolean(ajustes && ajustes.tren) });
   await sincronizarEstadoEnRama(m);
   if (!borrador) validarAntesDelCi('No abro la peticion', a);
+  try {
+    const sc = statusCli();
+    const extra = sc.yaAbierta(ctxStatus(), head) ? [] : [require('./lib/status.js').evento('pr.opened', { title: titulo, base, closes: [...refs].map(Number).filter(Boolean), draft: borrador })];
+    sc.volcarEnRama(ctxStatus(), extra);
+  } catch { /* el historial nunca bloquea la peticion */ }
   const avisos = avisosDeSubida(base);
   // UNA RAMA -> UN PR -> UNA ISSUE: ni segunda peticion para la misma rama ni una que cierre varias.
   {
@@ -4309,6 +4318,7 @@ async function cmdPrListo(m) {
   exigirArbolLimpioYAlDia('No la marco lista', { tren: Boolean(ajustes && ajustes.tren) });
   await sincronizarEstadoEnRama(m);
   validarAntesDelCi('No la marco lista', a);
+  try { statusCli().volcarEnRama(ctxStatus(), [require('./lib/status.js').evento('pr.ready', {})]); } catch { /* nunca bloquea */ }
   const avisos = avisosDeSubida(RAMA_PRINCIPAL);
   const p = publicarRamaSiHaceFalta(head);
   if (!p.ok) { console.log(`No pude subir los commits: ${p.msg}`); process.exit(1); }
@@ -5654,6 +5664,7 @@ else if (cmd === 'migrar-layout') process.exitCode = require('./lib/migrar-layou
 // hay para juzgar (lo primero que mirar en un repo que adopta FARO).
 else if (cmd === 'triaje') cmdTriaje();
 // ESTADO.md desde la forja (#92): informe de desfase y avance; --escribir lo aplica.
+else if (cmd === 'status') process.exitCode = statusCli().cli(process.argv.slice(3), ctxStatus());
 else if (cmd === 'estado-forja') cmdEstadoForja(process.argv.slice(3)).then((c) => { process.exitCode = c; }, () => { process.exitCode = 1; });
 else if (cmd === 'gh-refresh') { const m = forjaMod(); if (m && m.cmdGhRefresh) m.cmdGhRefresh(); }
 else if (cmd === 'resumen-refresh') { const nowMs = Number(process.argv[3]) || 0; if (nowMs) agregadoMod().refrescarAgregado(nowMs); }

@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## 3.25.0 — 2026-12-21
+
+### Añadido
+
+- **Historial de estado como datos** (lib/status.js, lib/status-cli.js, `harness.js status`). Con squash, el
+  ESTADO.md editado en cada rama se quedaba desfasado o chocaba entre peticiones. Ahora:
+  - `faro/status/events/<fecha>-<rama>.jsonl`, versionado y append-only, un fichero por rama: sin conflictos y
+    visible para quien clone el repo. Eventos: `validation` (SHA, gates, caché), `pr.opened`, `pr.ready`,
+    `note`, `decision`, `blocked` y `baseline`.
+  - `validate --gates` y `status note|decision|blocked` apuntan en el directorio de git, sin ensuciar el árbol.
+    `pr crear` y `pr listo` lo vuelcan en un commit aparte que solo toca `faro/status/events`, y la validación
+    local se traslada a ese commit (no cambia código).
+  - `status.json` fuera del árbol (claves en inglés: `phases`, `validation`, `prs`, `branches`, `blocked`,
+    `recent`): `status --json`. `status --history [--task N] [--since] [--type] [--branch]` para buscar.
+  - `status write` regenera solo el bloque `<!-- faro:auto -->` de STATUS.md; la prosa es del agente.
+  - Proyectos en marcha: evento `baseline` automático desde su ESTADO.md en el primer volcado.
+    `status migrate` enseña el plan de migrar-layout (`--aplicar` lo hace).
+  - Se apaga con `status_historial: false`.
+
 ## 3.24.0 — 2026-12-21
 
 ### Añadido
