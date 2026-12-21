@@ -289,6 +289,13 @@ comportamiento sube la versión en `plugins/faro/.claude-plugin/plugin.json` + e
 tocas, deducidos de `git diff`) o `npm run test:dominio -- <nombre>`; `npm test` es la suite completa, para el CI
 (corre en cada PR, no en cada iteración). Node ≥ 18.
 
+`npm test` en local no repite lo que ya pasó: cada fichero de test que quedó en verde y cuyas entradas no han
+cambiado sale como «cacheado». Entradas = lo que ese test cargó o leyó de verdad la última vez (se traza con
+`test/traza-cargas.cjs`; si la traza no es fiable, el cierre estático de imports y literales), lo que no es código
+(json, md, plantillas) y la infraestructura de `test/`, más node, git y las variables `FARO_*`. Solo se guarda el
+verde; en CI y con `FARO_TEST_CACHE=0` está apagada; `npm test -- --sin-cache` lo ejecuta todo. Un test que depende
+de algo que no se ve (red, reloj) lleva el comentario `faro:sin-cache`.
+
 Para no dejarse la mitad (el CHANGELOG llegó a quedarse 24 versiones atrás mientras el manifiesto
 avanzaba), usa **`/faro:changelog`**: decide el salto major/minor/patch por impacto, escribe la
 entrada y valida que versión, CHANGELOG y mensaje de commit digan lo mismo. Con `--check` solo

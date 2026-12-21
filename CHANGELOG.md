@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+## 3.22.0 — 2026-12-21
+
+### Añadido
+
+- **Caché de verdes por fichero en la suite del motor** (`test/run.js`, lib/cache-tests.js). En la batería completa
+  (también con `--trozo` y `--afectados`), un fichero de test que pasó en verde y cuyas entradas no han cambiado no se
+  vuelve a ejecutar: sale «cacheado». Las dependencias de cada test son las que cargó o leyó de verdad la última vez:
+  un preload (`test/traza-cargas.cjs`, vía `NODE_OPTIONS`, heredado por todos sus procesos node) las anota. Si un
+  proceso se lanza sin el preload, se usa el cierre estático (imports y literales de ruta a código, transitivo). Lo
+  que no es código (salvo `faro/gestion/`), la infraestructura de `test/`, node, git, los flags y las variables
+  `FARO_*` invalidan todo. Solo se guarda el verde, y solo si sus entradas no cambiaron durante la batería. El
+  almacén es el de la caché de gates (privado, firmado con HMAC, 14 días). Apagada en CI y con
+  `FARO_TEST_CACHE=0`; `--sin-cache` ejecuta todo; los tests con `faro:sin-cache` se ejecutan siempre.
+  Las rutas se comparan canonizadas (`realpath`): en Windows el temporal puede venir con nombre corto 8.3
+  (`RUNNER~1`) y git devuelve el largo, y sin canonizar los tests parecían fuera del repo y no se cacheaban.
+
 ## 3.21.0 — 2026-12-20
 
 ### Añadido
