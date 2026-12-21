@@ -12,6 +12,9 @@ import { createRequire } from 'node:module';
 const HOOKS = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'plugins', 'faro', 'hooks');
 const req = createRequire(import.meta.url);
 const C = req(path.join(HOOKS, 'lib', 'constancia.js'));
+// Tokens FALSOS montados por partes: escritos enteros, el escaneo de secretos del CI los toma por reales.
+const FALSO_GH = 'ghp' + '_' + 'abcdefghijklmnopqrstuvwxyz123456';
+const FALSO_GL = 'glpat' + '-' + 'abcdefghijklmnopqrst';
 const S = req(path.join(HOOKS, 'lib', 'subida.js'));
 const leer = (...p) => fs.readFileSync(path.join(HOOKS, ...p), 'utf8');
 
@@ -20,11 +23,18 @@ test('resumenGates: estado, reutilizado y la linea de recuento de tests como det
     ['typecheck', { status: 'pass', out: 'sin errores' }],
     ['test', { status: 'pass', out: 'compilando\n\u001b[32mℹ tests 42\u001b[0m\nℹ pass 42\nℹ duration_ms 10' }],
     ['lint', { status: 'pass', out: 'gate lint reutilizado', reutilizado: true }],
-    ['build', { status: 'fail', out: 'error a | b' }],
+    ['build', { status: 'fail', out: 'conectando https://user:secreto@host\nfallo con ' + FALSO_GH }],
   ]);
   assert.deepStrictEqual(g.map((x) => [x.gate, x.estado, x.reutilizado]), [['typecheck', 'pass', false], ['test', 'pass', false], ['lint', 'pass', true], ['build', 'fail', false]]);
   assert.strictEqual(g[1].detalle, 'ℹ tests 42 · ℹ pass 42', 'recuento sin colores ANSI');
-  assert.match(g[3].detalle, /error a \\\| b/, 'las barras no rompen la tabla');
+  assert.strictEqual(g[3].detalle, '', 'una linea libre (puede llevar secretos) nunca se publica: solo el recuento');
+});
+
+test('detalle publico: tacha credenciales y neutraliza @, HTML y barras aunque vengan en el recuento', () => {
+  const d = C.lineaResumen('ℹ pass 3 | @equipo <b>x</b> ' + FALSO_GL);
+  assert.doesNotMatch(d, /glpat-|<b>|@equipo/);
+  assert.match(d, /\[oculto\]/);
+  assert.match(d, /\\\|/);
 });
 
 test('comentario: tabla de gates con el SHA validado, resumen honesto y avisos', () => {

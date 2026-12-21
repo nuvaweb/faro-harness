@@ -9,7 +9,8 @@
 - **Constancia de la validación local en cada MR/PR** (lib/constancia.js). `pr crear` y `pr listo` dejan en la
   petición un comentario con lo que pasó en local antes de subir:
   - el SHA validado y la fecha, y el alcance (qué apps y qué tests corrieron);
-  - una tabla con cada gate (typecheck, lint, tests, build...), su resultado y la línea de recuento de tests;
+  - una tabla con cada gate (typecheck, lint, tests, build...), su resultado y la línea de recuento de tests
+    (nunca otra salida libre: se tachan credenciales y se neutralizan @menciones y HTML);
   - los avisos de la subida (CI o tests debilitados, cambio demasiado grande).
 
   Si se subió con `--sin-validar` o el commit validado no es el subido, el comentario lo dice en vez de inventar.

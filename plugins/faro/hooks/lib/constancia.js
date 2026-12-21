@@ -10,14 +10,18 @@ const MARCA = '<!-- faro:validacion-local -->';
 const ICONO = { pass: '✅', fail: '❌', skip: '⏭️', deps: '⚠️', busy: '⏳' };
 const ESTADO = { pass: 'pasa', fail: 'falla', skip: 'no aplica', deps: 'no evaluado (dependencias)', busy: 'no evaluado (saturado)' };
 
-// La linea que mejor resume la salida de un gate: la de recuento de tests si la hay; si no, la ultima con texto.
+// DETALLE PUBLICO: el comentario va a la forja, asi que de la salida de un gate SOLO sale la linea de recuento de
+// tests (p. ej. "ℹ pass 42"); nunca una linea libre, que podria llevar un token, una URL con credenciales o una
+// @mencion. Aun asi se tachan patrones de credencial y se neutraliza markdown/HTML/@ por si el recuento los trae.
 const RE_RECUENTO = /(\b\d+\s+(passed|pass|passing|failed|tests?)\b)|(^\s*ℹ\s+(pass|fail|tests)\s+\d+)|(\bTests?:\s+\d+)/i;
+const RE_SECRETO = /([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@|\b(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|xox[abpr]-[\w-]{10,}|AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,})\b|\bBearer\s+\S+|\b[A-Za-z0-9+/_-]{32,}={0,2}/g;
+function seguro(t) {
+  return String(t).replace(RE_SECRETO, (m, esquema) => (esquema ? `${esquema}[oculto]@` : '[oculto]'))
+    .replace(/[`<>]/g, '').replace(/@/g, '@\u200b').replace(/\|/g, '\\|');
+}
 function lineaResumen(out) {
-  const lineas = String(out || '').replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (!lineas.length) return '';
-  const recuento = lineas.filter((l) => RE_RECUENTO.test(l));
-  const l = recuento.length ? recuento.slice(-2).join(' · ') : lineas[lineas.length - 1];
-  return l.replace(/\|/g, '\\|').slice(0, 160);
+  const lineas = String(out || '').replace(/\u001b\[[0-9;]*m/g, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && RE_RECUENTO.test(l));
+  return lineas.length ? seguro(lineas.slice(-2).join(' · ')).slice(0, 160) : '';
 }
 
 function resumenGates(gr) {
