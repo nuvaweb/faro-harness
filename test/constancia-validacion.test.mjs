@@ -75,7 +75,7 @@ test('sinSesion: quita la linea Claude-Session del cuerpo de la peticion y deja 
 test('cableado: validate registra el detalle; pr crear y pr listo dejan la constancia; ambas forjas comentan la peticion', () => {
   const h = leer('harness.js');
   assert.match(h, /gatesConstancia = constanciaMod\(\)\.resumenGates\(_gr\)/);
-  assert.match(h, /registrar\(ROOT, git\('rev-parse', 'HEAD'\), \{ gates: gatesConstancia/);
+  assert.match(h, /const _d = \{ gates: gatesConstancia[^}]*\}; const _sha = git\('rev-parse', 'HEAD'\); subidaMod\(\)\.registrar\(ROOT, _sha, _d\)/);
   assert.match(h, /if \(!borrador\) await dejarConstancia\(m, r\.numero \|\| r\.iid, a, avisos\)/);
   assert.match(h, /if \(!r\.yaListo \|\| p\.publicada\) await dejarConstancia\(m, numeroDePeticion\(r\), a, avisos\)/);
   assert.match(h, /constancia_validacion === false/, 'se puede apagar por configuracion');
