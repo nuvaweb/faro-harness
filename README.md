@@ -173,6 +173,16 @@ en la petición sin repetir nada. Se apaga con `flujo.constancia_validacion: fal
   Nada se renombra; `status migrate` enseña el plan para pasar a `faro/` (y `--aplicar` lo hace, en su propio PR).
 - Se apaga con `status_historial: false` en la config.
 
+**Ajustes de la forja (`harness.js forja ajustes [--aplicar]`).** El flujo necesita ajustes del repo que solo cambia
+quien lo administra. El comando los lee y compara con los recomendados:
+- GitHub: auto-merge, sugerir actualizar la rama, borrar la rama al integrar, squash.
+- GitLab: pipeline obligatorio, borrar la rama al fusionar, pipelines de resultado combinado, tren de fusión y squash
+  por defecto. Los que dependen del CI solo se recomiendan si hay `.gitlab-ci.yml`.
+
+Con `--aplicar` los cambia por API y los relee, porque la forja a veces acepta un cambio y no lo guarda. Sin permiso
+(admin en GitHub, Maintainer en GitLab) no falla: dice qué pedir al admin del repo, dónde está cada ajuste y por qué,
+con el mensaje ya preparado. Nunca toca la protección de main, los rulesets ni los bypass.
+
 **Conflictos de fusión.**
 - Antes de validar, `pr crear` y `pr listo` comprueban la rama contra `origin/main`:
   - **Tren de fusión activo** en GitLab (*merged results pipelines* + *merge trains*): ir por detrás sin conflictos no

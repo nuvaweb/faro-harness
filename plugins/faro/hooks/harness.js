@@ -4259,6 +4259,21 @@ function activarRerere() {
   } catch { /* opcional */ }
 }
 // Ajustes de integracion de la forja (tren, metodo): null sin red o forja sin soporte.
+// forja ajustes [--aplicar] (#131, lib/forja-ajustes.js): ajustes del repo que necesita el flujo (auto-merge,
+// borrar ramas, squash; en GitLab pipeline obligatorio, resultados combinados y tren). Sin permiso, deja
+// preparado el mensaje para el admin con el porque de cada uno.
+async function cmdForjaAjustes() {
+  const FA = require('./lib/forja-ajustes.js');
+  const f = forgeInfo(); const m = forjaMod();
+  const ad = f.forge === 'github' && m ? FA.adaptadorGithub(m) : f.forge === 'gitlab' && m ? FA.adaptadorGitlab({ api: m.api, ruta: f.path, host: f.host }) : null;
+  if (!ad) { SIN_FORJA('forja ajustes'); return 1; }
+  const ctx = { tieneCi: fs.existsSync(path.join(ROOT, '.gitlab-ci.yml')) };
+  const r = await FA.ejecutar(ad, { aplicar: process.argv.includes('--aplicar'), ctx });
+  console.log(r.lineas.join('\n'));
+  if (r.mensaje && !process.argv.includes('--aplicar')) console.log(`\nSi no eres admin, este es el mensaje para quien lo sea:\n\n${r.mensaje}`);
+  return r.codigo;
+}
+
 async function ajustesFusionDe(m) {
   try { return m && typeof m.ajustesFusion === 'function' ? await m.ajustesFusion() : null; } catch { return null; }
 }
@@ -5704,6 +5719,7 @@ else if (cmd === 'specs') { const sm = specsMod(); if (!sm) { console.log('Falta
 else if (cmd === 'ramas') { const mod = path.join(__dirname, 'lib', 'ramas.js'); if (!fs.existsSync(mod)) { console.log('Falta .claude/hooks/ramas.js (modulo de ramas).'); process.exit(1); } require('child_process').spawnSync(process.execPath, [mod, ...process.argv.slice(3)], { windowsHide: true, stdio: 'inherit' }); }
 else if (cmd === 'sincronizar' || cmd === 'sync-local') { const mod = path.join(__dirname, 'lib', 'sincronizar.js'); if (!fs.existsSync(mod)) { console.log('Falta lib/sincronizar.js (modulo de sincronizacion).'); process.exit(1); } require(mod).cmdSincronizar(ROOT); }
 else if (cmd === 'rama' || cmd === 'branch') cmdRama();
+else if ((cmd === 'forge' || cmd === 'forja') && process.argv[3] === 'ajustes') cmdForjaAjustes().then((c) => { process.exitCode = c; }, () => { process.exitCode = 1; });
 else if (cmd === 'forge' || cmd === 'forja') FORGE.cmdForge(git);
 else if (cmd === 'atomico' || cmd === 'atomicidad') cmdAtomico();
 else if (cmd === 'codigo' || cmd === 'salud') cmdCodigo();
