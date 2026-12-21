@@ -226,6 +226,8 @@ test('release-ci y sync-version: plugin.json a mano avisa fuera del PR de releas
   assert.match(RC.avisoPluginAMano({ rama: 'feat/x', versionBase: '3.26.0', versionPr: '3.27.0' }), /a mano \(3\.26\.0 -> 3\.27\.0\)/);
   assert.equal(RC.avisoPluginAMano({ rama: 'changeset-release/main', versionBase: '3.26.0', versionPr: '3.27.0' }), null);
   assert.equal(RC.avisoPluginAMano({ rama: 'feat/x', versionBase: '3.26.0', versionPr: '3.26.0' }), null);
+  assert.deepEqual(RC.changesetsPendientes(['README.md', 'config.json', 'a.md', 'B.MD']), ['a.md', 'B.MD']);
+  assert.match(RC.cuerpoPrRelease('3.27.0', '### Minor Changes\n\n- x'), /version a \*\*3\.27\.0\*\*[^]*### Minor Changes/);
   const SV = require('../scripts/sync-version.js');
   assert.equal(SV.conVersion('{\r\n  "name": "faro",\r\n  "version": "3.26.0",\r\n  "x": {"version": "1"}\r\n}\r\n', '3.27.0'), '{\r\n  "name": "faro",\r\n  "version": "3.27.0",\r\n  "x": {"version": "1"}\r\n}\r\n');
 });
@@ -240,6 +242,9 @@ test('faro-harness publica con Changesets: config valida, package.json y plugin.
   assert.equal(pkg.version, plugin.version, 'package.json y plugin.json deben ir en la misma version (scripts/sync-version.js)');
   assert.match(pkg.scripts['version-packages'], /changeset version && node scripts\/sync-version\.js/);
   const ci = fs.readFileSync(path.join(raiz, '.github/workflows/ci.yml'), 'utf8');
-  assert.match(ci, /uses: changesets\/action@[0-9a-f]{40} # v2\./, 'accion de terceros fijada a un SHA');
-  assert.match(ci, /gh workflow run ci\.yml --ref changeset-release\/main/);
+  // La politica del repo no admite acciones de terceros: el PR de release lo abre scripts/release-ci.js.
+  assert.doesNotMatch(ci, /changesets\/action/);
+  assert.match(ci, /node scripts\/release-ci\.js pr-release/);
+  const rc = fs.readFileSync(path.join(raiz, 'scripts/release-ci.js'), 'utf8');
+  assert.match(rc, /'workflow', 'run', 'ci\.yml', '--ref', RAMA_RELEASE/);
 });

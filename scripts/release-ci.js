@@ -5,6 +5,8 @@
 //                                                        sube lo que piden los commits Conventional
 //   node scripts/release-ci.js publicar                  (en main) si la version de plugin.json no tiene
 //                                                        tag, crea vX.Y.Z y la release con su CHANGELOG
+//   node scripts/release-ci.js pr-release [--seco]       (en main, con Changesets) abre o actualiza el PR de
+//                                                        release 'chore(release): version X.Y.Z'
 //
 // La version la fija el PR (bump en plugin.json + entrada en CHANGELOG.md, como siempre: sin bump las
 // caches de los usuarios no se actualizan). El CI no escribe en main: solo etiqueta y publica lo que
@@ -84,6 +86,23 @@ function comprobarChangesets(base) {
   return r.errores.length ? 1 : 0;
 }
 
+// PR de release: changesets pendientes en .changeset/ (sin README). Puro para los tests.
+const RAMA_RELEASE = 'changeset-release/main';
+function changesetsPendientes(ficheros) {
+  return (ficheros || []).filter((f) => /\.md$/i.test(f) && !/^readme\.md$/i.test(f));
+}
+function cuerpoPrRelease(version, notas) {
+  return [
+    `Este PR lo mantiene el CI (job release-pr): junta los changesets pendientes, sube la version a **${version}** (package.json, plugin.json y lockfile) y escribe el CHANGELOG.`,
+    '',
+    'Fusionalo cuando quieras publicar: al entrar en main, el job release crea el tag y la release. Cada changeset nuevo que llegue a main lo actualiza.',
+    '',
+    '---',
+    '',
+    notas || `Version ${version}.`,
+  ].join('\n');
+}
+
 // ---- efectos (solo en el CI) ----
 const git = (...a) => execFileSync('git', a, { cwd: RAIZ, encoding: 'utf8' }).trim();
 const leer = (ruta) => fs.readFileSync(path.join(RAIZ, ruta), 'utf8');
@@ -102,6 +121,7 @@ function main(argv) {
     for (const a of r.avisos) console.log(`::warning title=version::${a}`);
     return 0;
   }
+  if (modo === 'pr-release') return prRelease(argv.includes('--seco'));
   if (modo === 'publicar') {
     const plan = planPublicar({ version: versionDe(leer(RUTA_PLUGIN)), tags: git('tag', '--list').split('\n'), changelog: leer('CHANGELOG.md') });
     if (!plan.publicar) { console.log(plan.motivo); return 0; }
@@ -113,9 +133,35 @@ function main(argv) {
     console.log(`Publicada ${plan.tag}.`);
     return 0;
   }
-  console.error('Uso: node scripts/release-ci.js comprobar [--base <ref>] | publicar [--seco]');
+  console.error('Uso: node scripts/release-ci.js comprobar [--base <ref>] | publicar [--seco] | pr-release [--seco]');
   return 2;
 }
 
+// Sin acciones de terceros (la politica del repo solo admite las de GitHub y una lista): git + gh con el
+// GITHUB_TOKEN del job. Un PR creado con GITHUB_TOKEN no dispara workflows: se lanza el CI sobre su rama.
+function prRelease(seco) {
+  const dir = path.join(RAIZ, '.changeset');
+  const pend = fs.existsSync(dir) ? changesetsPendientes(fs.readdirSync(dir)) : [];
+  if (!pend.length) { console.log('Sin changesets pendientes: no hay PR de release que abrir.'); return 0; }
+  const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: RAIZ, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts }).trim();
+  sh('git', ['checkout', '-B', RAMA_RELEASE]);
+  execFileSync('npm', ['run', 'version-packages'], { cwd: RAIZ, stdio: 'inherit', shell: process.platform === 'win32' });
+  const version = versionDe(leer('package.json'));
+  const titulo = `chore(release): version ${version}`;
+  const cuerpo = path.join(process.env.RUNNER_TEMP || require('os').tmpdir(), 'pr-release.md');
+  fs.writeFileSync(cuerpo, cuerpoPrRelease(version, seccionChangelog(leer('CHANGELOG.md'), version)));
+  if (seco) { console.log(`Abriria '${titulo}' con ${pend.length} changeset(s).`); return 0; }
+  sh('git', ['add', '-A']);
+  sh('git', ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', 'commit', '-m', titulo]);
+  sh('git', ['push', '--force', 'origin', RAMA_RELEASE]);
+  let numero = '';
+  try { numero = sh('gh', ['pr', 'list', '--head', RAMA_RELEASE, '--state', 'open', '--json', 'number', '--jq', '.[0].number']); } catch { numero = ''; }
+  if (numero) sh('gh', ['pr', 'edit', numero, '--title', titulo, '--body-file', cuerpo]);
+  else sh('gh', ['pr', 'create', '--base', 'main', '--head', RAMA_RELEASE, '--title', titulo, '--body-file', cuerpo]);
+  sh('gh', ['workflow', 'run', 'ci.yml', '--ref', RAMA_RELEASE]);
+  console.log(`PR de release ${numero ? `#${numero} actualizado` : 'abierto'}: ${titulo}.`);
+  return 0;
+}
+
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { seccionChangelog, comprobar, planPublicar, avisoPluginAMano };
+module.exports = { seccionChangelog, comprobar, planPublicar, avisoPluginAMano, changesetsPendientes, cuerpoPrRelease };

@@ -165,16 +165,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - id: changesets
-        # Accion de terceros con token de escritura: fijada al commit de v2.2.0 (una etiqueta se puede mover).
-        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
-        with:
-          version: npm run version-packages
-          title: 'chore(release): version'
-          commit: 'chore(release): version'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - if: steps.changesets.outputs.pullRequestNumber
-        run: gh workflow run ci.yml --ref changeset-release/main
+      # Sin acciones de terceros (la politica del repo no las admite): git + gh en scripts/release-ci.js.
+      - run: node scripts/release-ci.js pr-release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
