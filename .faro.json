@@ -190,6 +190,7 @@
           "plugins/faro/hooks/lib/ramas.js",
           "plugins/faro/hooks/lib/worktrees.js",
           "plugins/faro/hooks/lib/base.js",
+          "plugins/faro/hooks/lib/conflictos.js",
           "plugins/faro/hooks/lib/sincronizar.js",
           "plugins/faro/hooks/lib/atomico.js",
           "plugins/faro/hooks/lib/paths.js",
@@ -203,6 +204,7 @@
           "plugins/faro/hooks/lib/worktrees-preparar.js"
         ],
         "tests": [
+          "test/conflictos.test.mjs",
           "test/desfase-integracion.test.mjs",
           "test/pr-cierra-su-issue.test.mjs",
           "test/pr-borrador.test.mjs",

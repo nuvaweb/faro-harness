@@ -3925,6 +3925,7 @@ function cmdCi() {
     const pasos = [...pasosRuntimeManuales(plan, f.forge), ...(plan.install ? [plan.install] : []), ...plan.gates.map((g) => g.run), ...calidadCi().pasosManuales(f.forge)];
     console.log(`Ya existe ${rel.split(path.sep).join('/')}: el harness NO lo sobrescribe (podria tener cosas tuyas que este generador no sabe). Si quieres que corra los mismos gates, mergea a mano estos pasos (en este orden):\n  ${pasos.join('\n  ')}`);
     if (f.forge === 'github' && plan.mode === 'monorepo') cmdCiMonorepoGithub(true);
+    avisosCiIntegracion(f.forge);
     return;
   }
   fs.mkdirSync(path.dirname(destino), { recursive: true });
@@ -3939,6 +3940,50 @@ function cmdCi() {
   if (f.forge === 'gitlab') console.log('   Siguiente paso, cuando este commiteado y corriendo: `node .claude/hooks/harness.js exigir-pipeline` (un Maintainer/Owner) para que una peticion con el pipeline en ROJO no se pueda fusionar. Sin eso, el pipeline solo informa.');
   else if (f.forge === 'github') console.log('   Siguiente paso, cuando este commiteado y corriendo: en la proteccion de rama, marca este workflow como "required status check" (un admin) para que un PR en ROJO no se pueda mergear. Sin eso, el pipeline solo informa.');
   if (f.forge === 'github' && plan.mode === 'monorepo') cmdCiMonorepoGithub(false);
+  avisosCiIntegracion(f.forge);
+}
+
+// CI pensado para el tren/cola de fusion y la cache remota (lib/conflictos.js). Solo LEE el CI del repo.
+function textoCi() {
+  const partes = [];
+  try { partes.push(fs.readFileSync(path.join(ROOT, '.gitlab-ci.yml'), 'utf8')); } catch { /* no hay */ }
+  try { const d = path.join(ROOT, '.github', 'workflows'); for (const n of fs.readdirSync(d)) if (/\.ya?ml$/.test(n)) partes.push(fs.readFileSync(path.join(d, n), 'utf8')); } catch { /* no hay */ }
+  return partes.join('\n');
+}
+function usaTurbo() {
+  if (fs.existsSync(path.join(ROOT, 'turbo.json'))) return true;
+  try { const p = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')); return Boolean((p.devDependencies || {}).turbo || (p.dependencies || {}).turbo); } catch { return false; }
+}
+function avisosCiIntegracion(forja, { tren = null } = {}) {
+  const av = require('./lib/conflictos.js').revisarCiIntegracion(textoCi(), { forja, turbo: usaTurbo(), tren });
+  for (const x of av) console.log(`   ⚠ ${x}`);
+  return av;
+}
+
+// conflictos [--dias N] — por que chocan las peticiones y que hacer: ficheros que tocan casi todas las
+// integraciones recientes (focos), ajustes de integracion de la forja (tren/cola, metodo) y el CI.
+// Solo lee: git local y, con token, los ajustes del proyecto.
+async function cmdConflictos() {
+  const a = process.argv.slice(3);
+  const i = a.indexOf('--dias'); const dias = Math.max(1, Number(i >= 0 ? a[i + 1] : 30) || 30);
+  const CF = require('./lib/conflictos.js');
+  try { gitWrite('fetch', '--quiet', 'origin', RAMA_PRINCIPAL); } catch { /* sin red: lo local */ }
+  const log = git('log', '--first-parent', '-m', '--name-only', '--format=@@%H', `--since=${dias}.days`, `origin/${RAMA_PRINCIPAL}`) || '';
+  const r = CF.focos(log);
+  console.log(`Focos de conflicto en origin/${RAMA_PRINCIPAL} (ultimos ${dias} dias, ${r.integraciones} integraciones):`);
+  if (!r.focos.length) console.log('  ✅ Ningun fichero lo toca mas del 10% de las integraciones.');
+  for (const x of r.focos) console.log(`  · ${x.fichero} — ${x.toques} (${Math.round(x.pct * 100)}%)${x.tipo ? ` [${x.tipo}]` : ''}\n      ${x.sugerencia}`);
+  console.log('  ⚠ No uses merge=union en .gitattributes para JSON, lockfiles ni barriles: orden arbitrario y resucita lineas borradas al rebasar.');
+  const f = forgeInfo();
+  const aj = await ajustesFusionDe(forjaMod());
+  console.log(`\nIntegracion en la forja (${f.forge}):`);
+  if (!aj && f.forge === 'gitlab') console.log('  ? No pude leer los ajustes del proyecto (¿sin red o token?).');
+  for (const c of CF.consejosIntegracion(aj || { forja: f.forge })) console.log(`  ${c.ok === true ? '✅' : c.ok === false ? '⚠' : 'ⓘ'} ${c.texto}`);
+  let rerere = null; try { rerere = git('config', '--get', 'rerere.enabled'); } catch { rerere = null; }
+  console.log(`  ${rerere === 'true' ? '✅' : 'ⓘ'} git rerere ${rerere === 'true' ? 'activo' : 'sin activar (pr crear lo activa en este repo)'}: recuerda tus resoluciones y las reaplica al rebasar.`);
+  console.log('\nCI:');
+  if (!avisosCiIntegracion(f.forge, { tren: aj ? aj.tren : null }).length) console.log('  ✅ Sin avisos.');
+  return 0;
 }
 // Monorepo en GitHub (#155): ademas del CI, el workflow que aplica el labeler (app:<id> por ficheros
 // tocados). No pisa uno existente. CODEOWNERS y .github/labeler.yml los genera 'harness.js codeowners';
@@ -4036,7 +4081,8 @@ async function cmdPrCrear(m) {
     }
   }
   // Sin borrador, lo que se sube lanza el pipeline: se valida AQUI, antes de subir nada.
-  if (!borrador) exigirArbolLimpioYAlDia('No abro la peticion');
+  const ajustes = await ajustesFusionDe(m);
+  if (!borrador) exigirArbolLimpioYAlDia('No abro la peticion', { tren: Boolean(ajustes && ajustes.tren) });
   await sincronizarEstadoEnRama(m);
   if (!borrador) validarAntesDelCi('No abro la peticion', a);
   avisosDeSubida(base);
@@ -4108,7 +4154,8 @@ async function cmdPrCrear(m) {
   // No rompe si la forja o el repo no lo permiten: se dice como activarlo y la peticion sigue abierta.
   if (!borrador && autoMerge && base === RAMA_PRINCIPAL && typeof m.activarAutoMerge === 'function') {
     const am = await m.activarAutoMerge({ numero: r.numero || r.iid, nodeId: r.nodeId, metodo: CFG_FLUJO.metodo_merge, titulo });
-    if (am.ok) console.log(`  Auto-merge (${CFG_FLUJO.metodo_merge}) activado: entra en ${base} cuando el CI pase, y el CI publica la version.`);
+    if (am.ok && am.tren) console.log(`  Encolada en el TREN de fusion (${CFG_FLUJO.metodo_merge}): cuando su pipeline pase, se prueba sobre lo que va delante y entra en ${base} sin rebasar a mano.`);
+    else if (am.ok) console.log(`  Auto-merge (${CFG_FLUJO.metodo_merge}) activado: entra en ${base} cuando el CI pase, y el CI publica la version.`);
     else console.log(`  ⚠ No pude activar el auto-merge${am.msg ? `: ${am.msg}` : ''}. Activalo en la forja (GitHub: Settings > Allow auto-merge) o integra a mano cuando el CI pase.`);
   }
   // ETIQUETAS: toda peticion sale etiquetada. Hereda las de su(s) issue(s) (cierra o 'Refs' de su rama)
@@ -4151,20 +4198,55 @@ async function cmdPrCrear(m) {
 // Antes de que el CI corra ('pr crear' sin borrador, 'pr listo'): arbol limpio y al dia con la principal.
 // Lo validado en local debe ser exactamente lo que se va a fusionar: una rama desfasada pasa en local y
 // rompe en el CI (o tras fusionar) por commits que no veia.
-function exigirArbolLimpioYAlDia(no) {
+// CONFLICTOS (lib/conflictos.js): con TREN de fusion activo en la forja, ir por detras SIN conflictos no
+// para nada (el tren prueba el resultado combinado). Sin tren: si el rebase es limpio y la rama aun no
+// esta publicada, lo hace el harness (nada que reescribir fuera); publicada, lo propone con
+// --force-with-lease. Con conflictos, la receta de cada fichero (los generados se regeneran) y rerere
+// activo en el repo para que la resolucion se recuerde en el siguiente rebase.
+function exigirArbolLimpioYAlDia(no, { tren = false } = {}) {
   const sucio = (() => { try { return git('status', '--porcelain'); } catch { return ''; } })();
   if (sucio) { console.log(`${no}: hay cambios sin commitear. Commitealos (o descartalos) y repite: el CI debe ver exactamente lo validado.`); process.exit(1); }
+  activarRerere();
   const sinc = require('./lib/sincronizar.js'); const g = sinc.crearGit(ROOT); const t = sinc.intento(g);
   if (t(['fetch', '--quiet', 'origin', RAMA_PRINCIPAL], { timeout: 60000 }) === null) { console.log(`⚠ No pude traer origin/${RAMA_PRINCIPAL} (¿sin red?): no compruebo el desfase.`); return; }
   const detras = Number(t(['rev-list', '--count', `HEAD..origin/${RAMA_PRINCIPAL}`]) || 0);
-  if (detras > 0) {
-    const c = sinc.conflictosEnSeco(g, `origin/${RAMA_PRINCIPAL}`, 'HEAD');
-    console.log(`${no}: la rama va ${detras} commit(s) por detras de origin/${RAMA_PRINCIPAL}. Lo validado no seria lo que se fusiona.`);
-    if (c.ficheros.length) console.log(`  Chocaria en: ${c.ficheros.join(', ')}. Resuelvelo en local (gratis), no en el CI.`);
-    else if (c.soportado) console.log('  Sin conflictos de fichero: el rebase deberia ser limpio.');
-    console.log(`  Pon la rama al dia: git rebase origin/${RAMA_PRINCIPAL}   y repite.`);
+  if (!detras) return;
+  const CF = require('./lib/conflictos.js');
+  const c = sinc.conflictosEnSeco(g, `origin/${RAMA_PRINCIPAL}`, 'HEAD');
+  const rama = git('rev-parse', '--abbrev-ref', 'HEAD');
+  const publicada = Boolean(rama && t(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${rama}`]));
+  const d = CF.alDia({ detras, conflictos: c.ficheros, soportado: c.soportado, tren, publicada });
+  if (d.accion === 'tren') { console.log(`ⓘ La rama va ${detras} commit(s) por detras de origin/${RAMA_PRINCIPAL}, sin conflictos: no hace falta rebasar (${d.motivo}).`); return; }
+  if (d.accion === 'rebase') {
+    if (t(['rebase', '--quiet', `origin/${RAMA_PRINCIPAL}`], { timeout: 120000 }) !== null) { console.log(`✅ Rama al dia: rebasada sobre origin/${RAMA_PRINCIPAL} (${detras} commit(s), sin conflictos). Se valida ya sobre lo que se fusionara.`); return; }
+    t(['rebase', '--abort']);
+    console.log(`${no}: el rebase sobre origin/${RAMA_PRINCIPAL} no fue limpio (lo he deshecho; la rama queda como estaba).`);
+    console.log(`  Hazlo tu: git rebase origin/${RAMA_PRINCIPAL}   y repite.`);
     process.exit(1);
   }
+  console.log(`${no}: la rama va ${detras} commit(s) por detras de origin/${RAMA_PRINCIPAL}. Lo validado no seria lo que se fusiona.`);
+  if (d.accion === 'conflictos') {
+    console.log(`  Chocaria en: ${c.ficheros.join(', ')}.`);
+    for (const l of CF.lineasConflicto(c.ficheros, { base: RAMA_PRINCIPAL, publicada })) console.log(l);
+  } else if (d.accion === 'proponer') {
+    console.log('  Sin conflictos de fichero, pero la rama ya esta publicada: reescribirla lo decides tu.');
+    console.log(`  git rebase origin/${RAMA_PRINCIPAL} && git push --force-with-lease   y repite.`);
+  } else console.log(`  Pon la rama al dia: git rebase origin/${RAMA_PRINCIPAL}   y repite.`);
+  if (!tren) console.log(`  ⓘ Un tren de fusion (GitLab Premium) o cola (GitHub) evita este ciclo: harness.js conflictos`);
+  process.exit(1);
+}
+// rerere (reuse recorded resolution): git recuerda como resolviste un conflicto y lo reaplica al
+// rebasar de nuevo. Config LOCAL del repo y solo si nadie lo ha decidido ya (respeta un 'false').
+function activarRerere() {
+  try {
+    if (git('config', '--get', 'rerere.enabled') !== null) return;
+    gitWrite('config', 'rerere.enabled', 'true');
+    gitWrite('config', 'rerere.autoupdate', 'true');
+  } catch { /* opcional */ }
+}
+// Ajustes de integracion de la forja (tren, metodo): null sin red o forja sin soporte.
+async function ajustesFusionDe(m) {
+  try { return m && typeof m.ajustesFusion === 'function' ? await m.ajustesFusion() : null; } catch { return null; }
 }
 // Validacion local antes del CI: validate --gates (tests relacionados con lo tocado, typecheck, lint).
 // La bateria entera la corre el pipeline, que es la comprobacion final: repetirla aqui duplicaba el
@@ -4203,7 +4285,8 @@ async function cmdPrListo(m) {
   const a = process.argv.slice(4);
   const head = git('rev-parse', '--abbrev-ref', 'HEAD');
   if (!head || isNoWrite(head)) { console.log(`'pr listo' va en una rama de trabajo, no en '${head}'.`); process.exit(1); }
-  exigirArbolLimpioYAlDia('No la marco lista');
+  const ajustes = await ajustesFusionDe(m);
+  exigirArbolLimpioYAlDia('No la marco lista', { tren: Boolean(ajustes && ajustes.tren) });
   await sincronizarEstadoEnRama(m);
   validarAntesDelCi('No la marco lista', a);
   avisosDeSubida(RAMA_PRINCIPAL);
@@ -4220,7 +4303,8 @@ async function cmdPrListo(m) {
   if (r.pipelineError) console.log(`  ⚠ No pude lanzar el pipeline del MR (${r.pipelineError}): lanzalo desde el MR (Pipelines > Run pipeline) o sube un commit.`);
   if (!r.yaListo && CFG_FLUJO.auto_merge && typeof m.activarAutoMerge === 'function') {
     const am = await m.activarAutoMerge({ numero: r.numero, nodeId: r.nodeId, metodo: CFG_FLUJO.metodo_merge, titulo: r.titulo });
-    if (am.ok) console.log(`  Auto-merge (${CFG_FLUJO.metodo_merge}) activado: entra en ${RAMA_PRINCIPAL} cuando el CI pase.`);
+    if (am.ok && am.tren) console.log(`  Encolada en el TREN de fusion: entra en ${RAMA_PRINCIPAL} cuando pase su pipeline sobre lo que va delante.`);
+    else if (am.ok) console.log(`  Auto-merge (${CFG_FLUJO.metodo_merge}) activado: entra en ${RAMA_PRINCIPAL} cuando el CI pase.`);
     else console.log(`  ⚠ No pude activar el auto-merge${am.msg ? `: ${am.msg}` : ''}. Integra a mano cuando el CI pase.`);
   }
 }
@@ -4659,12 +4743,18 @@ function avisosTareasDeCache() {
   return out;
 }
 
-// ESTADO.md AL DIA EN CADA PR (#115): la vista se genera desde la forja (lib/estado-forja.js, misma
-// entrada -> misma salida) en 'pr crear' y en 'pr listo' (antes de validar), con commit propio en la rama
-// de trabajo: entra en la principal con el mismo PR. 'terminar' pasa por 'pr crear'. Idempotente: sin
-// cambios no hay commit. Sin red no toca nada y la peticion sigue.
+// ESTADO.md Y LAS PETICIONES (#115 -> conflictos): la vista se genera desde la forja (lib/estado-forja.js,
+// misma entrada -> misma salida). Commitearla en CADA peticion la convertia en el fichero que mas choca
+// (todas las ramas reescriben las mismas lineas): por defecto 'pr crear'/'pr listo' reconcilian las tareas
+// (cierre, cache de la sesion) pero NO commitean ESTADO.md; se regenera aparte ('estado-forja --escribir'
+// en una rama chore). flujo.estado_en_pr: true recupera el commit en cada PR. Sin red, la peticion sigue.
 async function sincronizarEstadoEnRama(gh) {
-  try { await reconciliarTareas(gh, { cerrar: true, marcar: true }); } catch { /* sin red: la peticion sigue */ }
+  const enPr = (FLUJO.leerConfig(ROOT) || {}).estado_en_pr === true;
+  try {
+    const r = await reconciliarTareas(gh, { cerrar: true, marcar: enPr });
+    const est = r && r.resumen && r.resumen.estado;
+    if (!enPr && est && est.nDesfase) console.log(`  ⓘ ${ESTADO_FILE} difiere de la forja (${est.nDesfase}): no va en esta peticion (evita conflictos entre ramas). Regeneralo aparte: harness.js estado-forja --escribir`);
+  } catch { /* sin red: la peticion sigue */ }
 }
 
 async function reconciliarTareas(gh, { cerrar = false, marcar = false, version = null, silencioso = false } = {}) {
@@ -5607,6 +5697,7 @@ else if (cmd === 'app') cmdApp();
 else if (cmd === 'ficha') cmdFicha();
 // tdd-pre|tdd-post|tdd-stop|tdd-revisar: se despachan al PRINCIPIO del fichero (ver tras ROOT).
 else if (cmd === 'planificacion') cmdPlanificacion();
+else if (cmd === 'conflictos') cmdConflictos().then((c) => process.exit(c || 0));
 else if (cmd === 'ci' && process.argv[3] === 'fallos') cmdCiFallos();
 else if (cmd === 'ci') cmdCi();
 else if (cmd === 'gates' || cmd === 'infra' || cmd === 'deps') { const c = codeMod(); if (!c) { console.log('Falta .claude/hooks/code.js (capa de codigo).'); process.exit(1); } cmd === 'gates' ? c.cmdGates(opcionesGates()) : cmd === 'infra' ? c.cmdInfra() : c.cmdDeps(); }

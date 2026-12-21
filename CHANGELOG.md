@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+## 3.23.0 — 2026-12-21
+
+### Añadido
+
+- **Conflictos de fusión: prevenirlos, resolverlos bien y no pagarlos en el CI** (lib/conflictos.js).
+  - **Tren de fusión (GitLab).** `pr crear` y `pr listo` leen los ajustes del proyecto (`merge_trains_enabled`,
+    `merge_pipelines_enabled`, `merge_method`). Con tren activo:
+    - ir por detrás de main **sin conflictos** ya no para la petición, porque el tren prueba el resultado combinado;
+    - el auto-merge **encola en el tren** (`POST merge_trains/merge_requests/:iid`, `when_pipeline_succeeds`) y, si
+      esa API falla, vuelve al auto-merge de siempre.
+  - **Sin tren:**
+    - con rebase limpio y la rama sin publicar, el harness rebasa solo, y si algo falla hace `rebase --abort`;
+    - con la rama ya publicada, lo propone con `--force-with-lease`.
+  - **Recetas por fichero generado:**
+    - lockfiles → install;
+    - drizzle (`_journal.json`, snapshots, `.sql`) → descartar la propia, rebasar, regenerar y `drizzle-kit check`;
+    - ESTADO.md → `estado-forja --escribir`;
+    - CHANGELOG, JSON de i18n y barriles → indicaciones para cada caso.
+  - **`git rerere`** se activa en el repo, en local y solo si no estaba decidido.
+  - **`harness.js conflictos [--dias N]`**: focos (ficheros que toca la mayoría de las integraciones, contados por
+    integración en la principal) con cómo partirlos, ajustes de la forja y revisión del CI. Avisa de:
+    - atajos por etiqueta (`$CI_MERGE_REQUEST_LABELS`) que no excluyen `merge_train`;
+    - un workflow sin `merge_group` en GitHub;
+    - Turborepo sin caché remota firmada (`TURBO_REMOTE_CACHE_SIGNATURE_KEY`; solo main escribe).
+  - `harness.js ci` añade esos mismos avisos.
+
+### Cambiado
+
+- **ESTADO.md fuera de las peticiones** (revierte el commit por PR de 3.17.1):
+  - `pr crear` y `pr listo` siguen reconciliando las tareas con la forja (cierre y caché de la sesión), pero ya no
+    commitean la vista en cada rama, porque todas las ramas reescribían las mismas líneas;
+  - si difiere, se avisa y se regenera aparte con `estado-forja --escribir`;
+  - `flujo.estado_en_pr: true` recupera el comportamiento anterior.
+
 ## 3.22.0 — 2026-12-21
 
 ### Añadido
