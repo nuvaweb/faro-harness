@@ -16,9 +16,14 @@ const gitPath = (root) => {
   return r.status === 0 && r.stdout.trim() ? path.resolve(root, r.stdout.trim()) : null;
 };
 
-function registrar(root, sha) {
+// detalle (opcional): {gates, alcance, completo} de esa validacion, para la constancia en la peticion (lib/constancia.js).
+function registrar(root, sha, detalle = null) {
   const f = gitPath(root); if (!f || !sha) return false;
-  try { fs.writeFileSync(f, JSON.stringify({ sha, fecha: new Date().toISOString() })); return true; } catch { return false; }
+  try { fs.writeFileSync(f, JSON.stringify({ sha, fecha: new Date().toISOString(), ...(detalle || {}) })); return true; } catch { return false; }
+}
+function leerValidacion(root) {
+  const f = gitPath(root); if (!f) return null;
+  try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; }
 }
 function validado(root, sha) {
   const f = gitPath(root); if (!f || !sha) return false;
@@ -102,4 +107,4 @@ function avisoTamano(t, umbral = 400) {
   return `[tamaño] ${t.lineas} lineas en ${t.ficheros} fichero(s) (sin lockfiles ni generados). Por encima de ~${umbral} la revision pierde eficacia: si se puede, parte la peticion en piezas que entren solas.`;
 }
 
-module.exports = { registrar, validado, avisoPush, ciDebilitado, parsearDiff, tamano, avisoTamano };
+module.exports = { registrar, validado, leerValidacion, avisoPush, ciDebilitado, parsearDiff, tamano, avisoTamano };

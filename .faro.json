@@ -191,6 +191,7 @@
           "plugins/faro/hooks/lib/worktrees.js",
           "plugins/faro/hooks/lib/base.js",
           "plugins/faro/hooks/lib/conflictos.js",
+          "plugins/faro/hooks/lib/constancia.js",
           "plugins/faro/hooks/lib/sincronizar.js",
           "plugins/faro/hooks/lib/atomico.js",
           "plugins/faro/hooks/lib/paths.js",
@@ -205,6 +206,7 @@
         ],
         "tests": [
           "test/conflictos.test.mjs",
+          "test/constancia-validacion.test.mjs",
           "test/desfase-integracion.test.mjs",
           "test/pr-cierra-su-issue.test.mjs",
           "test/pr-borrador.test.mjs",

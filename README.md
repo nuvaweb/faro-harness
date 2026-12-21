@@ -154,6 +154,10 @@ versión: `fix`/`perf`/`refactor` → parche, `feat` → menor, `!` o `BREAKING 
 no publican. `harness.js consolidar` y `harness.js publicar` se retiraron en 3.0 (solo avisan). La rama principal, el
 auto-merge y el método de merge se configuran en `faro/config.json > "flujo"`.
 
+**Constancia de la validación local.** Cada MR/PR abierto o marcado listo con `pr crear`/`pr listo` lleva un
+comentario con el SHA validado en local, cada gate y su resultado, y los avisos de la subida: quien aprueba lo lee
+en la petición sin repetir nada. Se apaga con `flujo.constancia_validacion: false`.
+
 **Conflictos de fusión.**
 - Antes de validar, `pr crear` y `pr listo` comprueban la rama contra `origin/main`:
   - **Tren de fusión activo** en GitLab (*merged results pipelines* + *merge trains*): ir por detrás sin conflictos no
