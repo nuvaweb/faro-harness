@@ -10,6 +10,11 @@
 // caches de los usuarios no se actualizan). El CI no escribe en main: solo etiqueta y publica lo que
 // entro. Que parte de la version toca lo decide lib/flujo.js (bumpDe), la misma regla que el harness.
 // Avisa, no rompe: un PR de docs/chore no publica y no necesita bump.
+//
+// CON CHANGESETS (.changeset/config.json): el PR no sube la version; deja un .changeset/*.md. 'comprobar' usa
+// la misma revision que 'harness.js validate' (lib/changesets-cli.js) y falla solo si un changeset haria
+// fallar el release. La version la sube el PR de release (changesets/action + scripts/sync-version.js) y,
+// al fusionarlo, 'publicar' etiqueta y publica igual que antes.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -17,6 +22,7 @@ const { execFileSync } = require('child_process');
 
 const RAIZ = path.join(__dirname, '..');
 const flujo = require(path.join(RAIZ, 'plugins', 'faro', 'hooks', 'lib', 'flujo.js'));
+const CS = require(path.join(RAIZ, 'plugins', 'faro', 'hooks', 'lib', 'changesets.js'));
 const RUTA_PLUGIN = path.join('plugins', 'faro', '.claude-plugin', 'plugin.json');
 
 // ---- logica pura (tests: test/release-ci.test.mjs) ----
@@ -58,6 +64,26 @@ function planPublicar({ version, tags, changelog }) {
   return { publicar: true, tag, notas: notas || `Version ${version}.` };
 }
 
+// Con Changesets: errores = el PR de release fallaria (exit 1); avisos = anotaciones. Ademas, plugin.json no se
+// sube a mano fuera del PR de release (lo sincroniza scripts/sync-version.js desde package.json).
+function avisoPluginAMano({ rama, versionBase, versionPr }) {
+  if (/^changeset-release\//.test(rama || '') || versionBase === versionPr) return null;
+  return `plugin.json cambia su version a mano (${versionBase} -> ${versionPr}). Con Changesets la sube el PR de release: deja la version y anade un changeset (harness.js changeset add).`;
+}
+
+function comprobarChangesets(base) {
+  const ramaPrincipal = base.replace(/^origin\//, '');
+  const g = (...a) => { try { return git(...a); } catch { return ''; } };
+  const rama = process.env.GITHUB_HEAD_REF || '';
+  const r = require(path.join(RAIZ, 'plugins', 'faro', 'hooks', 'lib', 'changesets-cli.js')).revisarRama({ root: RAIZ, git: g, ramaPrincipal, rama: rama || undefined });
+  console.log(`Changesets: ${r.cubre.map((c) => `${c.name} ${c.type}`).join(', ') || 'ninguno en esta rama'}${r.bumpCommits ? ` · los commits piden ${r.bumpCommits}` : ''}`);
+  const vb = (() => { try { return versionDe(git('show', `${base}:${RUTA_PLUGIN.replace(/\\/g, '/')}`)); } catch { return null; } })();
+  const manual = vb ? avisoPluginAMano({ rama: rama || r.rama, versionBase: vb, versionPr: versionDe(leer(RUTA_PLUGIN)) }) : null;
+  for (const a of [...r.avisos, ...(manual ? [manual] : [])]) console.log(`::warning title=changeset::${a}`);
+  for (const e of r.errores) console.log(`::error title=changeset::${e}`);
+  return r.errores.length ? 1 : 0;
+}
+
 // ---- efectos (solo en el CI) ----
 const git = (...a) => execFileSync('git', a, { cwd: RAIZ, encoding: 'utf8' }).trim();
 const leer = (ruta) => fs.readFileSync(path.join(RAIZ, ruta), 'utf8');
@@ -68,6 +94,7 @@ function main(argv) {
   const val = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : null; };
   if (modo === 'comprobar') {
     const base = val('--base') || 'origin/main';
+    if (CS.activo(RAIZ)) return comprobarChangesets(base);
     const mensajes = git('log', '--format=%B%x00', `${base}..HEAD`).split('\0').map((s) => s.trim()).filter(Boolean);
     const titulo = process.env.PR_TITULO || '';
     const r = comprobar({ mensajes: titulo ? [titulo, ...mensajes] : mensajes, versionBase: versionDe(git('show', `${base}:${RUTA_PLUGIN.replace(/\\/g, '/')}`)), versionPr: versionDe(leer(RUTA_PLUGIN)), changelog: leer('CHANGELOG.md') });
@@ -91,4 +118,4 @@ function main(argv) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { seccionChangelog, comprobar, planPublicar };
+module.exports = { seccionChangelog, comprobar, planPublicar, avisoPluginAMano };

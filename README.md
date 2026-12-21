@@ -173,6 +173,16 @@ en la petición sin repetir nada. Se apaga con `flujo.constancia_validacion: fal
   Nada se renombra; `status migrate` enseña el plan para pasar a `faro/` (y `--aplicar` lo hace, en su propio PR).
 - Se apaga con `status_historial: false` en la config.
 
+**Changesets (`harness.js changeset [status|add|init]`).** El estándar de la industria para versionar, en un
+monorepo o en un repo de un solo paquete: cada cambio deja en `.changeset/` un fichero con el paquete, el tipo
+(patch, minor, major) y la frase del CHANGELOG, y un PR de release junta los ficheros, sube las versiones y escribe
+los CHANGELOG. `changeset init --aplicar` lo prepara (config con las apps privadas versionadas) y dice qué
+instalar y qué CI poner. FARO lo valida en `validate` y al abrir la petición (queda en la constancia), y cubre lo
+que Changesets no mira bien: los cambios de docs y tests no piden changeset; un paquete que no existe, ignorado,
+con tipo inválido o sin frase es error (el release fallaría); y avisa si el tipo queda por debajo de lo que piden
+los commits, si sube un paquete que la rama no toca, si un privado no subiría o si la versión o el CHANGELOG se
+tocan a mano. `changeset add --vacio` deja constancia de que el cambio no se publica.
+
 **Ajustes de la forja (`harness.js forja ajustes [--aplicar]`).** El flujo necesita ajustes del repo que solo cambia
 quien lo administra. El comando los lee y compara con los recomendados:
 - GitHub: auto-merge, sugerir actualizar la rama, borrar la rama al integrar, squash.
@@ -331,9 +341,11 @@ Los tres son **informes de lectura**: no bloquean ni cambian el resultado de `va
 
 ## Desarrollo
 
-El plugin vive en `plugins/faro/` y el wizard en `cli/`. Todo cambio de
-comportamiento sube la versión en `plugins/faro/.claude-plugin/plugin.json` + entrada en
-`CHANGELOG.md` (el tag `v<version>` y el release los pone el CI al integrarse en `main`). Tests: mientras trabajas, `npm run test:afectados` (solo los dominios que
+El plugin vive en `plugins/faro/` y el wizard en `cli/`. **Versiones con Changesets**: todo cambio de
+comportamiento deja un `.changeset/<rama>.md` (`node plugins/faro/hooks/harness.js changeset add` lo propone con
+el tipo que piden los commits); no se toca la versión ni el `CHANGELOG.md` a mano. En `main`, el CI abre o
+actualiza el PR `chore(release): version`, que sube `package.json` y `plugin.json` (`scripts/sync-version.js`)
+y escribe el CHANGELOG; al fusionarlo, el CI pone el tag `v<version>` y el release. Tests: mientras trabajas, `npm run test:afectados` (solo los dominios que
 tocas, deducidos de `git diff`) o `npm run test:dominio -- <nombre>`; `npm test` es la suite completa, para el CI
 (corre en cada PR, no en cada iteración). Node ≥ 18.
 
@@ -344,8 +356,8 @@ cambiado sale como «cacheado». Entradas = lo que ese test cargó o leyó de ve
 verde; en CI y con `FARO_TEST_CACHE=0` está apagada; `npm test -- --sin-cache` lo ejecuta todo. Un test que depende
 de algo que no se ve (red, reloj) lleva el comentario `faro:sin-cache`.
 
-Para no dejarse la mitad (el CHANGELOG llegó a quedarse 24 versiones atrás mientras el manifiesto
-avanzaba), usa **`/faro:changelog`**: decide el salto major/minor/patch por impacto, escribe la
+En repos sin Changesets, para no dejarse la mitad (el CHANGELOG llegó a quedarse 24 versiones atrás mientras el
+manifiesto avanzaba), usa **`/faro:changelog`**: decide el salto major/minor/patch por impacto, escribe la
 entrada y valida que versión, CHANGELOG y mensaje de commit digan lo mismo. Con `--check` solo
 diagnostica —útil antes de abrir el PR—. Y antes de un release, `claude plugin validate ./plugins/faro`:
 un `description` con `": "` sin comillas rompe el frontmatter entero y la skill carga sin metadata

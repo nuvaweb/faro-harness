@@ -8,6 +8,20 @@ Gobierna el **versionado** y el **CHANGELOG** de este repo. Ejecútalo **TÚ inl
 La regla que sostiene todo: **la versión, la entrada del CHANGELOG y el mensaje del commit describen
 el MISMO cambio**. Si los tres no coinciden, el historial miente y deja de servir para decidir.
 
+## -1. ¿El repo usa Changesets? Entonces no versiones a mano
+
+Si existe `.changeset/config.json`, la versión y el CHANGELOG los escribe el PR de release (`changeset version`),
+no esta skill. Lo único que deja el cambio es su changeset:
+
+- `node .claude/hooks/harness.js changeset` dice qué paquetes toca la rama, cuáles tienen changeset y qué tipo
+  piden los commits (feat = minor, `!` o BREAKING CHANGE = major).
+- `harness.js changeset add` escribe `.changeset/<rama>.md` con los paquetes que faltan y ese tipo; revisa la
+  frase (va tal cual al CHANGELOG). `--tipo`, `--frase` y `--paquetes a,b` lo ajustan; `--vacio` deja
+  constancia de que el cambio no se publica.
+- No toques `version` ni `CHANGELOG.md`: `validate` avisa si lo haces. Con `--check`, basta `harness.js changeset`.
+
+Sin `.changeset/config.json`, sigue con los pasos de abajo (y `harness.js changeset init` propone pasarse a Changesets).
+
 ## 0. ¿Monorepo? Elige la app (o las afectadas)
 
 Si `faro/config.json` tiene la clave `monorepo` (`harness.js apps` las lista), **cada app se versiona por

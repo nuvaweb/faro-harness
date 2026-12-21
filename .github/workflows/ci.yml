@@ -12,9 +12,9 @@
 #   · macOS fuera del CI (10x). Para probarlo a mano: node test/run.js en un Mac.
 #
 # FARO 3.0 — flujo directo a main: cada PR va a main con auto-merge; este CI es la puerta (los checks
-# obligatorios los fija la regla de la rama, que gestiona devops). Al integrarse, el job 'release'
-# publica tag + release si plugin.json trae version nueva. La regla de que version pide cada tipo de
-# commit vive en plugins/faro/hooks/lib/flujo.js.
+# obligatorios los fija la regla de la rama, que gestiona devops). VERSIONES CON CHANGESETS: cada PR deja
+# un .changeset/*.md (el job 'version' lo valida); en main, 'release-pr' abre o actualiza el PR de release
+# (sube package.json + plugin.json y escribe el CHANGELOG) y, al fusionarlo, 'release' publica tag + release.
 name: ci
 on:
   pull_request:
@@ -113,6 +113,7 @@ jobs:
       - run: node scripts/release-ci.js comprobar --base origin/${{ github.base_ref }}
         env:
           PR_TITULO: ${{ github.event.pull_request.title }}
+      - run: node scripts/sync-version.js --check
 
   # Publicacion automatica: con Ubuntu y Windows en verde en main, tag vX.Y.Z + release con su CHANGELOG
   # si la version es nueva. Un merge de docs/chore no cambia la version y no publica nada.
@@ -134,5 +135,46 @@ jobs:
         with:
           node-version: 24
       - run: node scripts/release-ci.js publicar
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # PR de release (Changesets): con changesets pendientes en main, abre o actualiza 'chore(release): version',
+  # que junta los .changeset/*.md, sube la version (npm run version-packages: package.json, plugin.json y
+  # lockfile) y escribe el CHANGELOG. Se fusiona a mano cuando se quiere publicar. Necesita 'Allow GitHub
+  # Actions to create and approve pull requests' (forja ajustes --aplicar --permitir-pr-de-actions; tambien deja a
+  # Actions aprobar PR, o usa un token de GitHub App). Un PR creado con
+  # GITHUB_TOKEN no dispara workflows: se lanza este CI sobre su rama para que tenga los checks.
+  release-pr:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, test-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    concurrency:
+      group: release-pr
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - id: changesets
+        # Accion de terceros con token de escritura: fijada al commit de v2.2.0 (una etiqueta se puede mover).
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        with:
+          version: npm run version-packages
+          title: 'chore(release): version'
+          commit: 'chore(release): version'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.changesets.outputs.pullRequestNumber
+        run: gh workflow run ci.yml --ref changeset-release/main
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

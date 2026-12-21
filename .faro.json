@@ -240,13 +240,17 @@
         "lento": []
       },
       "release": {
-        "descripcion": "Versionado, CHANGELOG y publicación: el CI tagea y publica al integrar en main (scripts/release-ci.js)",
+        "descripcion": "Versionado, CHANGELOG y publicación: Changesets (lib/changesets*.js), PR de release y el CI tagea y publica al integrar en main (scripts/release-ci.js)",
         "codigo": [
           "plugins/faro/hooks/lib/release.js",
-          "scripts/release-ci.js"
+          "plugins/faro/hooks/lib/changesets.js",
+          "plugins/faro/hooks/lib/changesets-cli.js",
+          "scripts/release-ci.js",
+          "scripts/sync-version.js"
         ],
         "tests": [
           "test/changelog-keep-a-changelog.test.mjs",
+          "test/changesets.test.mjs",
           "test/motor-changelog-coherencia.test.mjs",
           "test/publicar-tag.test.mjs",
           "test/release-bajo-demanda.test.mjs",
