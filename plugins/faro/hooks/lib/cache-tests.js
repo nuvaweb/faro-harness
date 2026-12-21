@@ -149,13 +149,19 @@ function contexto(root, { env = process.env, flags = [] } = {}) {
     if (!estaticos.memo.has(rel)) estaticos.memo.set(rel, cierres({ tests: [rel], ...estaticos }).get(rel));
     return estaticos.memo.get(rel);
   };
-  return { root, snap, base, estatico };
+  return { root, rootReal: real(root), snap, base, estatico };
 }
+
+// Ruta canonica: en Windows el temporal puede venir con nombre corto 8.3 (C:\\Users\\RUNNER~1\\...) y git devuelve el
+// largo; sin canonizar, path.relative da '..' y el test parece fuera del repo (asi fallaba en el CI de Windows).
+function real(p) { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } }
 
 /** Ruta relativa POSIX de `abs` dentro del repo del contexto, o null si cae fuera. */
 function relDe(ctx, abs) {
   const rel = posix(path.relative(ctx.root, path.resolve(abs)));
-  return relValida(rel) ? rel : null;
+  if (relValida(rel)) return rel;
+  const r2 = posix(path.relative(ctx.rootReal || real(ctx.root), real(abs)));
+  return relValida(r2) ? r2 : null;
 }
 
 function contenido(ctx, rel) {

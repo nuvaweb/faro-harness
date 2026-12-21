@@ -15,6 +15,8 @@
   `FARO_*` invalidan todo. Solo se guarda el verde, y solo si sus entradas no cambiaron durante la batería. El
   almacén es el de la caché de gates (privado, firmado con HMAC, 14 días). Apagada en CI y con
   `FARO_TEST_CACHE=0`; `--sin-cache` ejecuta todo; los tests con `faro:sin-cache` se ejecutan siempre.
+  Las rutas se comparan canonizadas (`realpath`): en Windows el temporal puede venir con nombre corto 8.3
+  (`RUNNER~1`) y git devuelve el largo, y sin canonizar los tests parecían fuera del repo y no se cacheaban.
 
 ## 3.21.0 — 2026-12-20
 
