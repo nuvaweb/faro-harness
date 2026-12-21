@@ -15,12 +15,22 @@
 //   · CANDADO de bateria completa (sin ficheros como argumento): la segunda ejecucion avisa y no arranca;
 //     un candado obsoleto (dueño muerto o > 4 h) se recupera. FARO_BATERIA_FORZAR=1 lo ignora.
 // Con ficheros como argumento (node test/run.js test/x.test.mjs) no hay candado: es el uso normal de un agente.
+//
+// CACHE DE VERDES POR FICHERO (lib/cache-tests.js). En la bateria completa (tambien con --trozo / --afectados) un
+// fichero que paso en verde y cuyas entradas no han cambiado desde entonces no se vuelve a ejecutar: «cacheado».
+// Entradas = lo que el test cargo o leyo de verdad la ultima vez (traza: test/traza-cargas.cjs via NODE_OPTIONS) +
+// lo global (json, md, plantillas, infraestructura de test/) + node/git/flags/FARO_*. Solo se guarda el verde, y solo
+// si sus entradas no cambiaron mientras corria la bateria. Sin cache: ficheros sueltos, CI, FARO_TEST_CACHE=0, los
+// tests con el comentario `faro:sin-cache`. --sin-cache ejecuta todo (y guarda los verdes nuevos).
 // Salida: 0 todo verde · 1 fallos o timeout · 3 ya hay otra bateria completa.
 'use strict';
 const { spawn } = require('child_process');
 const fs = require('fs'); const os = require('os'); const path = require('path');
 const P = require('../plugins/faro/hooks/lib/procesos.js');
+const CT = require('../plugins/faro/hooks/lib/cache-tests.js');
 
+// la cache de verdes vive en la cache REAL del usuario: el env de antes de aislar la suite
+const envCache = { ...process.env };
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'faro-suite-'));
 process.env.FARO_CONFIG_PATH = process.env.FARO_CONFIG_PATH || path.join(dir, 'faro.json');
 // Las guardas estan apagadas por defecto (#22); la suite las prueba ENCENDIDAS. Los tests del modo por
@@ -53,7 +63,8 @@ const argTrozo = args.find((a) => a.startsWith('--trozo='));
 // --afectados=<base> (#8): solo los tests afectados por el cambio frente a <base> (scripts/tests-afectados.js);
 // si la seleccion no es fiable devuelve '*' y se corre la suite completa. Combinable con --trozo.
 const argAfectados = args.find((a) => a.startsWith('--afectados='));
-const flags = args.filter((a) => a.startsWith('-') && a !== argTrozo && a !== argAfectados);
+const sinCache = args.includes('--sin-cache');
+const flags = args.filter((a) => a.startsWith('-') && a !== argTrozo && a !== argAfectados && a !== '--sin-cache');
 const posicionales = args.filter((a) => !a.startsWith('-'));
 const completa = posicionales.length === 0;
 const testDir = process.env.FARO_TEST_DIR ? path.resolve(process.env.FARO_TEST_DIR) : __dirname;
@@ -96,10 +107,10 @@ function limpiarTodo() {
 process.on('exit', limpiarTodo);
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { if (terminando) return; terminando = true; console.error(`\n[suite] ${s}: cierro los procesos hijo.`); limpiarTodo(); process.exit(130); });
 
-function correr(fichero, tFichero, tBateria) {
+function correr(fichero, tFichero, tBateria, env = process.env) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ['--test', ...flags, fichero], {
-      stdio: 'inherit', env: process.env, windowsHide: true, detached: process.platform !== 'win32',
+      stdio: 'inherit', env, windowsHide: true, detached: process.platform !== 'win32',
     });
     actual = { child, nombre: path.basename(fichero) };
     P.registrar(child.pid, { dueno: process.pid, rol: 'test', sesion: process.env.FARO_PROC });
@@ -138,13 +149,34 @@ function correr(fichero, tFichero, tBateria) {
   await P.esperarMemoria({ minMB: MEM_MIN, esperaS: MEM_ESPERA, aviso: (m) => console.error(`[suite] ${m}`) });
 
   const t0 = Date.now();
-  const res = { ok: [], fallidos: [], timeouts: [], abortada: false };
+  // cache de verdes: solo bateria completa, fuera de CI, dentro de un repo git
+  let cache = null;
+  if (completa) {
+    const apagada = CT.apagada(envCache);
+    const root = apagada ? null : CT.raizGit(testDir);
+    const ctx = root ? CT.contexto(root, { env: process.env, flags }) : null;
+    if (ctx) cache = { ctx, pendientes: [] };
+    else console.log(`[suite] cache de tests apagada (${apagada || (root ? 'sin foto del repo' : 'fuera de un repo git')}).`);
+  }
+  const res = { ok: [], fallidos: [], timeouts: [], cacheados: [], abortada: false };
   for (let i = 0; i < ficheros.length; i++) {
     const f = ficheros[i]; const nombre = path.basename(f);
     const restante = T_BATERIA > 0 ? T_BATERIA - (Date.now() - t0) / 1000 : 0;
     if (T_BATERIA > 0 && restante <= 0) { res.abortada = true; break; }
+    const previo = cache && !sinCache ? CT.consultar(envCache, cache.ctx, f) : null;
+    if (previo) {
+      console.log(`[suite ${i + 1}/${ficheros.length}] ${nombre} · cacheado (verde con las mismas entradas)`);
+      res.cacheados.push(nombre); res.ok.push(nombre);
+      continue;
+    }
     console.log(`\n[suite ${i + 1}/${ficheros.length}] ${nombre}`);
-    const r = await correr(f, T_FICHERO, T_BATERIA > 0 ? restante : 0);
+    const dirTraza = cache ? fs.mkdtempSync(path.join(dir, 'traza-')) : null;
+    const tIni = Date.now();
+    const r = await correr(f, T_FICHERO, T_BATERIA > 0 ? restante : 0, dirTraza ? CT.envTraza(process.env, dirTraza, path.join(__dirname, 'traza-cargas.cjs')) : process.env);
+    if (dirTraza) {
+      if (!r.motivo && r.codigo === 0) { const d = CT.dependencias(cache.ctx, f, dirTraza); if (d) cache.pendientes.push({ d, ms: Date.now() - tIni }); }
+      try { fs.rmSync(dirTraza, { recursive: true, force: true }); } catch { /* temporal de la suite */ }
+    }
     if (r.motivo === 'bateria') {
       res.timeouts.push(nombre); res.abortada = true;
       console.error(`[suite] TIMEOUT de la batería (${T_BATERIA} s) durante ${nombre}: proceso y descendientes cerrados; no se ejecuta el resto.`);
@@ -154,8 +186,16 @@ function correr(fichero, tFichero, tBateria) {
     else if (r.codigo !== 0) res.fallidos.push(nombre);
     else res.ok.push(nombre);
   }
+  // verdes nuevos: solo si sus entradas siguen igual que al empezar (nadie edito un fichero suyo mientras corria)
+  let guardados = 0;
+  if (cache && cache.pendientes.length) {
+    const fin = CT.contexto(cache.ctx.root, { env: process.env, flags });
+    for (const p of cache.pendientes) if (CT.guardar(envCache, cache.ctx, fin, p.d, { ms: p.ms })) guardados++;
+  }
   const salto = ficheros.length - res.ok.length - res.fallidos.length - res.timeouts.length;
-  console.log(`\n[suite] Resumen: ${ficheros.length} fichero(s) · ${res.ok.length} ok · ${res.fallidos.length} con fallos · ${res.timeouts.length} con timeout${salto ? ` · ${salto} sin ejecutar` : ''} · ${Math.round((Date.now() - t0) / 1000)} s`);
+  const cach = res.cacheados.length ? ` (${res.cacheados.length} cacheado${res.cacheados.length === 1 ? '' : 's'})` : '';
+  console.log(`\n[suite] Resumen: ${ficheros.length} fichero(s) · ${res.ok.length} ok${cach} · ${res.fallidos.length} con fallos · ${res.timeouts.length} con timeout${salto ? ` · ${salto} sin ejecutar` : ''} · ${Math.round((Date.now() - t0) / 1000)} s`);
+  if (cache && cache.pendientes.length) console.log(`[suite] cache de tests: ${guardados} verde(s) nuevo(s) guardado(s)${guardados < cache.pendientes.length ? `; ${cache.pendientes.length - guardados} no (sus entradas cambiaron durante la batería)` : ''}.`);
   for (const n of res.fallidos) console.log(`[suite]   FALLA ${n}`);
   for (const n of res.timeouts) console.log(`[suite]   TIMEOUT ${n}`);
   limpiarTodo();

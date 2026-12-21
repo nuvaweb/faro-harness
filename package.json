@@ -8,5 +8,5 @@
     "test:afectados": "node scripts/test-afectados.js",
     "test:dominio": "node scripts/test-afectados.js --dominio"
   },
-  "_nota_test": "--test-concurrency=1 a proposito: los tests crean repos git temporales y ejecutan git/harness de verdad; en paralelo se agotan timeouts y salen ROJOS FALSOS (visto con 63 tests). En serie tarda mas pero el resultado es fiable — un rojo es un rojo."
+  "_nota_test": "--test-concurrency=1 a proposito: los tests crean repos git temporales y ejecutan git/harness de verdad; en paralelo se agotan timeouts y salen ROJOS FALSOS (visto con 63 tests). En serie tarda mas pero el resultado es fiable — un rojo es un rojo. En local, los ficheros en verde cuyas entradas no cambiaron salen cacheados (lib/cache-tests.js); --sin-cache o FARO_TEST_CACHE=0 para ejecutarlo todo."
 }
