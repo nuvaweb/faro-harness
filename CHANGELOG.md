@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## 3.26.0 — 2026-12-21
+
+### Añadido
+
+- **`harness.js forja ajustes [--aplicar]`** (lib/forja-ajustes.js). Revisa los ajustes del repo que necesita el
+  flujo y, con `--aplicar`, los cambia por API y los relee para confirmar que se guardaron.
+  - GitHub: auto-merge, sugerir actualizar la rama, borrar la rama al integrar y squash.
+  - GitLab: pipeline obligatorio, pipelines de resultado combinado y tren de fusión (solo si hay CI), borrar la rama
+    al fusionar y squash por defecto.
+  - Sin permiso (401/403/404) no falla. Explica que hace falta que el admin del repo los active, dónde está cada
+    ajuste y por qué, y deja el mensaje preparado para enviárselo.
+  - No toca la protección de main, los rulesets ni los bypass.
+
 ## 3.25.0 — 2026-12-21
 
 ### Añadido
