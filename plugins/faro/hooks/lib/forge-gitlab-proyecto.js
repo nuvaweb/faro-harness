@@ -241,5 +241,27 @@ module.exports = function (g) {
     return { ok: true, sha, ...(await normalizarPipeline((Array.isArray(r.body) && r.body[0]) || null)) };
   }
 
-  return { cmdRenombrar, cmdProteger, cmdExigirPipeline, cmdReglasPush, cmdBloquearMr, cmdPrVer, cmdPrAprobar, cmdPrMergear, cmdPrBypass, integrarPorPeticion, estadoCi, estadoCiCommit };
+  // AJUSTES DE INTEGRACION (#conflictos): metodo de fusion, «merged results pipelines» y «merge trains».
+  // Se leen del proyecto (GET, cualquier miembro). Un campo ausente (plan Free, version antigua) -> null:
+  // no se sabe, y no se afirma. Cache por proceso: 'pr crear' lo consulta una vez.
+  let _ajustes;
+  async function ajustesFusion() {
+    if (_ajustes !== undefined) return _ajustes;
+    const r = await api(`projects/${pid()}`);
+    if (!r.ok || !r.body) return (_ajustes = null);
+    const b = r.body; const v = (x) => (typeof x === 'boolean' ? x : null);
+    return (_ajustes = { forja: 'gitlab', metodo: b.merge_method || null, resultadosFusion: v(b.merge_pipelines_enabled), tren: v(b.merge_trains_enabled), saltarTren: v(b.merge_trains_skip_train_allowed), privado: b.visibility ? b.visibility !== 'public' : null });
+  }
+
+  // TREN: con el tren activo, el auto-merge encola (POST merge_trains, when_pipeline_succeeds): entra cuando
+  // su pipeline del tren (resultado combinado con lo que va delante) pasa. true si quedo encolada; false si
+  // no hay tren o la API falla (version, permisos): el llamante cae al auto-merge normal.
+  async function encolarEnTren(numero, metodo = 'squash') {
+    let aj = null; try { aj = await ajustesFusion(); } catch { aj = null; }
+    if (!aj || !aj.tren) return false;
+    const t = await api(`projects/${pid()}/merge_trains/merge_requests/${numero}`, { method: 'POST', body: { when_pipeline_succeeds: true, squash: metodo === 'squash' } });
+    return Boolean(t.ok);
+  }
+
+  return { ajustesFusion, encolarEnTren, cmdRenombrar, cmdProteger, cmdExigirPipeline, cmdReglasPush, cmdBloquearMr, cmdPrVer, cmdPrAprobar, cmdPrMergear, cmdPrBypass, integrarPorPeticion, estadoCi, estadoCiCommit };
 };

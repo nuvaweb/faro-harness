@@ -154,6 +154,25 @@ versión: `fix`/`perf`/`refactor` → parche, `feat` → menor, `!` o `BREAKING 
 no publican. `harness.js consolidar` y `harness.js publicar` se retiraron en 3.0 (solo avisan). La rama principal, el
 auto-merge y el método de merge se configuran en `faro/config.json > "flujo"`.
 
+**Conflictos de fusión.**
+- Antes de validar, `pr crear` y `pr listo` comprueban la rama contra `origin/main`:
+  - **Tren de fusión activo** en GitLab (*merged results pipelines* + *merge trains*): ir por detrás sin conflictos no
+    para nada. El tren prueba el resultado combinado, y la petición se encola en él.
+  - **Sin tren:** si el rebase es limpio y la rama aún no está publicada, el harness rebasa. Si ya está publicada,
+    propone `git rebase` + `git push --force-with-lease`.
+  - **Con conflictos:** da la receta de cada fichero, porque los generados se regeneran y no se resuelven a mano:
+    lockfile → `pnpm install`; migraciones de drizzle → descartar la propia, rebasar, regenerar y `drizzle-kit check`;
+    ESTADO.md → `estado-forja --escribir`.
+- `git rerere` se activa en el repo (si nadie lo ha decidido antes) para que cada resolución se recuerde.
+- `ESTADO.md` ya no se commitea en cada petición, porque era el fichero que más chocaba entre ramas. Se regenera
+  aparte; `flujo.estado_en_pr: true` recupera el comportamiento anterior.
+- `harness.js conflictos` informa de:
+  - los ficheros que tocan casi todas las integraciones (barriles, `_journal.json`, lockfile, JSON de i18n) y cómo
+    partirlos;
+  - los ajustes de la forja (tren o cola, método de fusión; sin tren, mejor *merge commit* que fast-forward);
+  - si el CI está preparado para el tren: atajos por etiqueta que no distinguen `merge_train`, `merge_group` en
+    GitHub y caché remota de Turborepo firmada.
+
 ### El faseo de faro/ESTADO.md (lo que exige `validate`)
 
 Cada fase se declara así, y el formato es **rígido** — lo valida el harness:

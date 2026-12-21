@@ -105,9 +105,9 @@ module.exports = function (ctx) {
     if (!r.ok) return { ok: false, status: r.status, msg: r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200)) };
     return { ok: true, iid: r.body.iid, url: r.body.web_url, borrador: !!(r.body.draft || r.body.work_in_progress) };
   }
-  // activarAutoMerge({numero, metodo}) -> {ok, msg} (FARO 3.0): la MR se fusiona sola cuando el
-  // pipeline pasa (merge_when_pipeline_succeeds). 'squash' se respeta; merge/rebase los fija el proyecto.
+  // activarAutoMerge({numero, metodo}) -> {ok, msg, tren}: se fusiona sola al pasar el pipeline (con TREN, encola: proyecto.encolarEnTren). 'squash' se respeta.
   async function activarAutoMerge({ numero, metodo = 'squash' }) {
+    if (await proyecto.encolarEnTren(numero, metodo)) return { ok: true, tren: true };
     const r = await api(`projects/${pid()}/merge_requests/${numero}/merge`, { method: 'PUT', body: { merge_when_pipeline_succeeds: true, should_remove_source_branch: true, squash: metodo === 'squash' } });
     if (r.sinToken) return { ok: false, msg: 'SIN_TOKEN' };
     if (!r.ok) return { ok: false, msg: (r.body && (r.body.message || JSON.stringify(r.body).slice(0, 200))) || `HTTP ${r.status}` };

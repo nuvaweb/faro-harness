@@ -133,7 +133,7 @@ test('harness: pr crear valida en local y abre lista (sin borrador) antes de sub
   assert.match(src, /cmd === 'pr' && process\.argv\[3\] === 'listo'/);
 });
 
-test('ESTADO.md al dia en cada PR (#115): pr crear y pr listo lo sincronizan con la forja; terminar pasa por pr crear', () => {
+test('ESTADO.md y las peticiones: pr crear y pr listo reconcilian con la forja; el commit de ESTADO.md solo con flujo.estado_en_pr (evita conflictos)', () => {
   const src = fs.readFileSync(path.join(HOOKS, 'harness.js'), 'utf8');
   const crear = src.slice(src.indexOf('async function cmdPrCrear'), src.indexOf('async function cmdPrListo'));
   const iSinc = crear.indexOf('await sincronizarEstadoEnRama(m)'); const iPub = crear.indexOf('publicarRamaSiHaceFalta');
@@ -142,7 +142,8 @@ test('ESTADO.md al dia en cada PR (#115): pr crear y pr listo lo sincronizan con
   const iS = listo.indexOf('await sincronizarEstadoEnRama(m)'); const iDet = listo.indexOf('exigirArbolLimpioYAlDia('); const iVal = listo.indexOf('validarAntesDelCi(');
   assert.ok(iDet > 0 && iDet < iS && iS < iVal, 'pr listo: tras comprobar el desfase y antes de validar');
   const sinc = src.slice(src.indexOf('async function sincronizarEstadoEnRama'));
-  assert.match(sinc.slice(0, 300), /reconciliarTareas\(gh, \{ cerrar: true, marcar: true \}\)/);
+  assert.match(sinc.slice(0, 600), /estado_en_pr === true/);
+  assert.match(sinc.slice(0, 600), /reconciliarTareas\(gh, \{ cerrar: true, marcar: enPr \}\)/);
   const term = src.slice(src.indexOf('async function cmdTerminar'), src.indexOf('async function cmdTerminar') + 6000);
   assert.ok(!term.includes('reconciliarTareas('), 'terminar no lo repite: lo hace pr crear');
   // El commit de ESTADO.md lleva solo ESTADO.md, aunque haya otras cosas preparadas.

@@ -15,7 +15,7 @@ const SRC = fs.readFileSync(HARNESS, 'utf8');
 const cuerpoDe = (nombre) => { const i = SRC.indexOf(`async function ${nombre}(`); return SRC.slice(i, SRC.indexOf('\n}', i)); };
 
 test('terminar CIERRA y MARCA via pr crear, que reconcilia antes de abrir el PR (#115)', () => {
-  assert.match(cuerpoDe('sincronizarEstadoEnRama'), /reconciliarTareas\(gh, \{ cerrar: true, marcar: true \}\)/);
+  assert.match(cuerpoDe('sincronizarEstadoEnRama'), /reconciliarTareas\(gh, \{ cerrar: true, marcar: enPr \}\)/);
   const crear = cuerpoDe('cmdPrCrear');
   assert.ok(crear.indexOf('sincronizarEstadoEnRama(m)') < crear.indexOf('m.crearPr('), 'reconcilia antes de abrir el PR: los [x] entran con el');
   assert.match(cuerpoDe('cmdTerminar'), /'pr', 'crear'/);
