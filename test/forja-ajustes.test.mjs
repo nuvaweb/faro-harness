@@ -104,3 +104,21 @@ test('harness: forja ajustes cableado antes del informe de forja', () => {
   const h = fs.readFileSync(path.join(HOOKS, 'harness.js'), 'utf8');
   assert.ok(h.indexOf("process.argv[3] === 'ajustes') cmdForjaAjustes()") < h.indexOf("cmd === 'forja') FORGE.cmdForge(git);"));
 });
+
+test('forja ajustes: con Changesets recomienda que Actions abra PR, y el adaptador usa el endpoint de workflow', async () => {
+  assert.ok(!FA.comparar('github', {}, {}).some((f) => f.key === 'can_approve_pull_request_reviews'));
+  assert.ok(FA.comparar('github', {}, { changesets: true }).some((f) => f.key === 'can_approve_pull_request_reviews'));
+  const llamadas = [];
+  const ghApi = async (p, o = {}) => { llamadas.push([o.method || 'GET', p, o.body]); return { ok: true, status: 200, body: p.endsWith('/workflow') ? { can_approve_pull_request_reviews: false } : { allow_auto_merge: true } }; };
+  const ad = FA.adaptadorGithub({ ghApi, ghRepo: () => ({ org: 'o', repo: 'r' }) });
+  assert.deepStrictEqual((await ad.leer()).body, { allow_auto_merge: true, can_approve_pull_request_reviews: false });
+  // Amplia permisos (Actions tambien puede aprobar PR): se informa, pero --aplicar no lo cambia sin la opcion.
+  const sinOpt = FA.comparar('github', { can_approve_pull_request_reviews: false }, { changesets: true });
+  assert.deepStrictEqual(FA.cambiosDe(sinOpt), {});
+  assert.deepStrictEqual(FA.cambiosDe(FA.comparar('github', { can_approve_pull_request_reviews: false }, { changesets: true, optIn: ['--permitir-pr-de-actions'] })), { can_approve_pull_request_reviews: true });
+  const r = await FA.ejecutar({ forja: 'github', repo: 'o/r', leer: async () => ({ ok: true, body: { allow_auto_merge: true, allow_update_branch: true, delete_branch_on_merge: true, allow_squash_merge: true, can_approve_pull_request_reviews: false } }), cambiar: async () => { throw new Error('no debe cambiar'); } }, { aplicar: true, ctx: { changesets: true } });
+  assert.equal(r.codigo, 0);
+  assert.match(r.lineas.join('\n'), /amplia permisos[^]*--permitir-pr-de-actions/);
+  await ad.cambiar({ allow_auto_merge: true, can_approve_pull_request_reviews: true });
+  assert.deepStrictEqual(llamadas.slice(2), [['PATCH', 'repos/o/r', { allow_auto_merge: true }], ['PUT', 'repos/o/r/actions/permissions/workflow', { can_approve_pull_request_reviews: true }]]);
+});

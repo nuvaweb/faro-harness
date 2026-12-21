@@ -10,7 +10,6 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const CS = require('../plugins/faro/hooks/lib/changesets.js');
 const CLI = require('../plugins/faro/hooks/lib/changesets-cli.js');
-const FA = require('../plugins/faro/hooks/lib/forja-ajustes.js');
 const HARNESS = path.resolve('plugins/faro/hooks/harness.js');
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `faro-cs-${p}-`));
@@ -134,24 +133,6 @@ test('leerConfig: privatePackages booleano o objeto, JSON roto', () => {
   assert.deepEqual(CS.leerConfig(r).config.privatePackages, { version: false, tag: false });
   escribir(r, '.changeset/config.json', '{roto');
   assert.match(CS.leerConfig(r).error, /no es JSON valido/);
-});
-
-test('forja ajustes: con Changesets recomienda que Actions abra PR, y el adaptador usa el endpoint de workflow', async () => {
-  assert.ok(!FA.comparar('github', {}, {}).some((f) => f.key === 'can_approve_pull_request_reviews'));
-  assert.ok(FA.comparar('github', {}, { changesets: true }).some((f) => f.key === 'can_approve_pull_request_reviews'));
-  const llamadas = [];
-  const ghApi = async (p, o = {}) => { llamadas.push([o.method || 'GET', p, o.body]); return { ok: true, status: 200, body: p.endsWith('/workflow') ? { can_approve_pull_request_reviews: false } : { allow_auto_merge: true } }; };
-  const ad = FA.adaptadorGithub({ ghApi, ghRepo: () => ({ org: 'o', repo: 'r' }) });
-  assert.deepEqual((await ad.leer()).body, { allow_auto_merge: true, can_approve_pull_request_reviews: false });
-  // Amplia permisos (Actions tambien puede aprobar PR): se informa, pero --aplicar no lo cambia sin la opcion.
-  const sinOpt = FA.comparar('github', { can_approve_pull_request_reviews: false }, { changesets: true });
-  assert.deepEqual(FA.cambiosDe(sinOpt), {});
-  assert.deepEqual(FA.cambiosDe(FA.comparar('github', { can_approve_pull_request_reviews: false }, { changesets: true, optIn: ['--permitir-pr-de-actions'] })), { can_approve_pull_request_reviews: true });
-  const r = await FA.ejecutar({ forja: 'github', repo: 'o/r', leer: async () => ({ ok: true, body: { allow_auto_merge: true, allow_update_branch: true, delete_branch_on_merge: true, allow_squash_merge: true, can_approve_pull_request_reviews: false } }), cambiar: async () => { throw new Error('no debe cambiar'); } }, { aplicar: true, ctx: { changesets: true } });
-  assert.equal(r.codigo, 0);
-  assert.match(r.lineas.join('\n'), /amplia permisos[^]*--permitir-pr-de-actions/);
-  await ad.cambiar({ allow_auto_merge: true, can_approve_pull_request_reviews: true });
-  assert.deepEqual(llamadas.slice(2), [['PATCH', 'repos/o/r', { allow_auto_merge: true }], ['PUT', 'repos/o/r/actions/permissions/workflow', { can_approve_pull_request_reviews: true }]]);
 });
 
 // ---------- integracion con git real ----------
