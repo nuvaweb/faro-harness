@@ -1,6 +1,6 @@
 {
   "name": "faro",
-  "version": "3.26.0",
+  "version": "3.27.0",
   "private": true,
   "description": "Desarrollo del plugin faro (marketplace + plugin). Los tests son la red de seguridad del refactor del harness.",
   "scripts": {
