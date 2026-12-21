@@ -497,5 +497,5 @@ module.exports = function (ctx) {
   // ghApi/ghRepo salen tambien hacia fuera: otros modulos (el planificador, los comandos de
   // tareas) LEEN la forja con el mismo token del harness.
   const contrato = require('./github-contrato.js')({ ghApi, ghRepo, ghToken, ghHost, ensureUser });
-  return { CRED, crearPr, marcarListo, activarAutoMerge, etiquetasIssue, etiquetarPr, completarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
+  return { CRED, crearPr, marcarListo, activarAutoMerge, etiquetasIssue, etiquetarPr, completarPr, integrarPorPeticion, prAbiertoDe, prsDeRama, issueEstado, existeIssue, cerrarIssue, comentarIssue, comentarPeticion: comentarIssue, hechosTareas, ghApi, ghRepo, ...ident, ghToken, cmdGh, cmdPr, cmdRole, roleInfo, collaborators, approvers, cmdEquipo, ...tareas, cachedUser, ensureUser, ...clave, cmdProteger, ...gestion, ...contrato };
 };

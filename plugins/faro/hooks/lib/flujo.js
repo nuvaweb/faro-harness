@@ -10,7 +10,7 @@
 //
 // CONFIGURABLE (de mas a menos prioridad):
 //   1. entorno: FARO_RAMA_PRINCIPAL · FARO_AUTO_MERGE (0/1) · FARO_METODO_MERGE (squash|merge|rebase)
-//   2. faro/config.json (o .faro.json) > "flujo": { "rama_principal", "auto_merge", "metodo_merge", "borrador", "estado_en_pr" }
+//   2. faro/config.json (o .faro.json) > "flujo": { "rama_principal", "auto_merge", "metodo_merge", "borrador", "estado_en_pr", "constancia_validacion" }
 //   3. DEFECTO.
 // Modulo puro salvo leerConfig(): sin git ni red, testeable de forma atomica.
 'use strict';

@@ -2773,6 +2773,7 @@ function cmdValidate() {
   const avisosDeps = []; // gates NO evaluados por problema de dependencias (se emiten con los avisos, no bloquean)
   const _cm = NO_INSTANCIA ? null : codeMod();
   let notaGates = ''; // monorepo (#130): que apps se ejecutaron y por que
+  let gatesConstancia = null; // lib/constancia.js: lo que se publica en la peticion
   if (_cm && _cm.hasCode()) {
     _cm.validationIssues().forEach((i) => errs.push(`[stack] ${i}`));
     // Los GATES (typecheck/lint/test/build + simulacro de despliegue) son lo unico caro de validate (#167:
@@ -2783,6 +2784,7 @@ function cmdValidate() {
     if (!_pidenGates) notaGates = 'Gates: no ejecutados (validate no los corre por defecto). Pídelos con `validate --gates` (apps afectadas), `--todas` o `--app <id>`; el CI corre la batería completa en cada PR.\n';
     const _gr = _pidenGates ? _cm.gateResults(_og) : [];
     if (_gr.alcance) notaGates = `Gates por app: ${_gr.alcance.resumen}\n`;
+    if (_pidenGates) gatesConstancia = constanciaMod().resumenGates(_gr);
     if (_gr.relacionados) notaGates += `Tests: solo los relacionados con el cambio desde ${_gr.relacionados.slice(0, 8)}, los fallidos primero y parando al primer rojo; todos los de lo afectado: validate --gates --completo.\n`;
     for (const [name, r] of _gr) {
       if (r.status === 'fail' && r.timeout) errs.push(`[gates] ${name}: ${r.out.replace(/^tiempo agotado/, 'TIEMPO AGOTADO')}`);
@@ -2938,7 +2940,7 @@ function cmdValidate() {
   }
   // HEAD validado (lib/subida.js): con gates y el arbol limpio, lo validado es exactamente HEAD. El aviso de
   // 'git push' manual (pre-bash) lo consulta: subir algo sin validar puede costar un pipeline rojo.
-  { const _o = opcionesGates(); if (_o.gates || _o.todas || _o.apps.length) { try { if (!git('status', '--porcelain')) subidaMod().registrar(ROOT, git('rev-parse', 'HEAD')); } catch { /* opcional */ } } }
+  { const _o = opcionesGates(); if (_o.gates || _o.todas || _o.apps.length) { try { if (!git('status', '--porcelain')) subidaMod().registrar(ROOT, git('rev-parse', 'HEAD'), { gates: gatesConstancia || [], alcance: notaGates.trim(), completo: _o.completo || process.argv.includes('--completo') }); } catch { /* opcional */ } } }
   process.stdout.write(`VALIDACION OK: faseo, funcional, nombrado y frontmatter de specs en regla.\n${notaGates}${flowBlock}`);
 }
 
@@ -3640,6 +3642,7 @@ function iacGates(plan) {
 // En un MR en borrador quedan manuales (ver lib/ci-ahorro.js): no gastan minutos hasta que hace falta.
 const ciAhorro = () => require(path.join(__dirname, 'lib', 'ci-ahorro.js'));
 const subidaMod = () => require(path.join(__dirname, 'lib', 'subida.js'));
+const constanciaMod = () => require(path.join(__dirname, 'lib', 'constancia.js'));
 const GITLAB_REGLAS = ciAhorro().reglasGitlab(RAMA_PRINCIPAL);
 // CACHE en GitLab (#18): una entrada = forma de mapa (la de siempre); varias = lista. La de dependencias va
 // por lockfile; la de tareas (Turborepo/Nx) por rama, con la de la rama principal de respaldo.
@@ -4085,7 +4088,7 @@ async function cmdPrCrear(m) {
   if (!borrador) exigirArbolLimpioYAlDia('No abro la peticion', { tren: Boolean(ajustes && ajustes.tren) });
   await sincronizarEstadoEnRama(m);
   if (!borrador) validarAntesDelCi('No abro la peticion', a);
-  avisosDeSubida(base);
+  const avisos = avisosDeSubida(base);
   // UNA RAMA -> UN PR -> UNA ISSUE: ni segunda peticion para la misma rama ni una que cierre varias.
   {
     let prAbierto = null;
@@ -4097,6 +4100,7 @@ async function cmdPrCrear(m) {
       if (!p.ok) { console.log(`La peticion ya existe (${v.existente}) pero no pude subir los commits: ${p.msg}`); process.exit(1); }
       const subidos = borrador ? 'commits nuevos subidos (si sigue en borrador no lanzan el CI; lo lanza \'pr listo\')' : 'commits nuevos subidos: el CI se relanza';
       console.log(`✅ La rama '${head}' ya tiene su peticion: ${v.existente}  ·  ${p.publicada ? subidos : 'ya estaba al dia'}. No se abre otra (una rama = un PR).`);
+      if (!borrador && p.publicada) await dejarConstancia(m, numeroDePeticion({ url: v.existente }), a, avisos);
       return;
     }
     if (!v.ok) { console.log(`No abro la peticion: ${v.motivo}`); process.exit(1); }
@@ -4110,7 +4114,7 @@ async function cmdPrCrear(m) {
   // BUG -> FIX con su estandar (#74): la peticion de una rama de bug lleva Causa · Arreglo · Test, que
   // es lo que el comentario de cierre copia a la tarea. Si ya las trae, no se tocan.
   const prefijo = String(head).split('/')[0];
-  let cuerpoBase = cuerpo;
+  let cuerpoBase = constanciaMod().sinSesion(cuerpo); // sin el enlace de sesion: la constancia lleva las pruebas
   if ((TIPO_RAMA_A_ISSUE[prefijo] || {}).tipo === 'bug' && !/^#{1,4}\s*Causa\s*$/im.test(cuerpo)) {
     cuerpoBase = `${String(cuerpo).trimEnd()}${cuerpo ? '\n\n' : ''}## Causa\n\n<que lo provocaba>\n\n## Arreglo\n\n<que se cambio>\n\n## Test\n\n<test de regresion que falla sin el arreglo y pasa con el>`;
   }
@@ -4148,6 +4152,7 @@ async function cmdPrCrear(m) {
   if (r.sinToken) { console.log(`SIN_TOKEN: conectate -> node .claude/hooks/harness.js auth`); process.exit(2); }
   if (!r.ok) { console.log(`No pude abrir la peticion${r.status ? ` (HTTP ${r.status})` : ''}${r.msg ? `: ${r.msg}` : ''}.`); process.exit(1); }
   console.log(`✅ Peticion abierta${borrador ? ' en BORRADOR' : ''}: ${head} -> ${base}  ·  ${r.url}${revisores.length ? `  ·  revisor(es): ${revisores.join(', ')}` : ''}`);
+  if (!borrador) await dejarConstancia(m, r.numero || r.iid, a, avisos);
   if (borrador) console.log(`  En borrador el CI no corre: commitea en local y valida (tests afectados). Al terminar: harness.js pr listo — valida, sube lo pendiente, la marca lista (UN pipeline) y activa el auto-merge.`);
   else console.log(`  Abierta lista, con lo validado en local: el pipeline corre una vez como comprobacion final. Sigue: harness.js pr estado ${numeroDePeticion(r)} --esperar (si una politica admite bypass, se aplica ya y se continua mientras el pipeline va en cola).`);
   // AUTO-MERGE: la peticion entra sola en cuanto el CI (y la revision, si la rama la exige) pasa.
@@ -4263,6 +4268,7 @@ function validarAntesDelCi(no, a) {
 // Avisos antes de subir (lib/subida.js), NUNCA bloquean: CI debilitado por el agente («CI gaming»: '|| true',
 // allow_failure, tests saltados o borrados, umbrales bajados, pasos quitados) y peticion demasiado grande.
 function avisosDeSubida(base) {
+  const lineas = [];
   try {
     const S = subidaMod(); const rango = `origin/${base}...HEAD`;
     const borrados = git('diff', '--name-only', '--diff-filter=D', rango).split(/\r?\n/).filter(Boolean);
@@ -4270,11 +4276,25 @@ function avisosDeSubida(base) {
     if (av.length) {
       console.log(`⚠ El cambio DEBILITA el CI o los tests (${av.length}): justificalo en la peticion o deshazlo.`);
       for (const x of av.slice(0, 12)) console.log(`   - ${x}`);
+      lineas.push(...av.map((x) => `CI o tests debilitados: ${x}`));
       if (av.length > 12) console.log(`   … y ${av.length - 12} mas.`);
     }
     const t = S.avisoTamano(S.tamano(git('diff', '--numstat', '-M', rango)), 400);
-    if (t) console.log(`⚠ ${t}`);
+    if (t) { console.log(`⚠ ${t}`); lineas.push(t); }
   } catch { /* los avisos son opcionales */ }
+  return lineas;
+}
+
+// CONSTANCIA (lib/constancia.js): la peticion lleva un comentario con lo validado en local (SHA, cada gate y su
+// resultado, avisos de subida). Quien aprueba lo lee en la MR/PR sin repetir nada. Nunca rompe el flujo.
+async function dejarConstancia(m, numero, a, avisos) {
+  if (!numero || typeof m.comentarPeticion !== 'function') return;
+  if ((FLUJO.leerConfig(ROOT) || {}).constancia_validacion === false) return;
+  let sha = ''; try { sha = git('rev-parse', 'HEAD'); } catch { sha = ''; }
+  const v = subidaMod().leerValidacion(ROOT);
+  const texto = constanciaMod().comentario(v, { sha, sinValidar: a.includes('--sin-validar'), avisos });
+  let ok = false; try { ok = await m.comentarPeticion(numero, texto); } catch { ok = false; }
+  console.log(ok ? '  Constancia de la validacion local publicada en la peticion (gates y resultado).' : '  ⚠ No pude dejar en la peticion la constancia de la validacion local.');
 }
 
 // pr listo [--sin-validar] [--completo] — saca del borrador la peticion de la rama actual (solo para
@@ -4289,7 +4309,7 @@ async function cmdPrListo(m) {
   exigirArbolLimpioYAlDia('No la marco lista', { tren: Boolean(ajustes && ajustes.tren) });
   await sincronizarEstadoEnRama(m);
   validarAntesDelCi('No la marco lista', a);
-  avisosDeSubida(RAMA_PRINCIPAL);
+  const avisos = avisosDeSubida(RAMA_PRINCIPAL);
   const p = publicarRamaSiHaceFalta(head);
   if (!p.ok) { console.log(`No pude subir los commits: ${p.msg}`); process.exit(1); }
   let sha = ''; try { sha = git('rev-parse', 'HEAD'); } catch { sha = ''; }
@@ -4297,6 +4317,7 @@ async function cmdPrListo(m) {
   if (r.sinToken) { console.log('SIN_TOKEN: conectate -> node .claude/hooks/harness.js auth'); process.exit(2); }
   if (!r.ok) { console.log(`No pude marcarla lista: ${r.msg}`); process.exit(1); }
   console.log(r.yaListo ? `ⓘ La peticion ya estaba lista: ${r.url}${p.publicada ? ' (commits nuevos subidos: el CI se relanza)' : ''}` : `✅ Lista para revisar: ${r.url}  ·  ahora corre el CI, una vez.`);
+  if (!r.yaListo || p.publicada) await dejarConstancia(m, numeroDePeticion(r), a, avisos);
   if (r.pipelineVivo) console.log(`  El push ya lanzo el pipeline de este HEAD: no se lanza otro${typeof r.pipelineVivo === 'string' ? ` (${r.pipelineVivo})` : ''}.`);
   if (r.pipeline) console.log(`  Pipeline nuevo lanzado (el del borrador tenia los jobs en manual)${typeof r.pipeline === 'string' ? `: ${r.pipeline}` : ''}.`);
   console.log(`  Sigue: harness.js pr estado ${numeroDePeticion(r)} --esperar`);

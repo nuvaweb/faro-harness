@@ -5,7 +5,7 @@
 
 const OPERACIONES = Object.freeze([
   // Peticiones de integracion
-  'crearPr', 'marcarListo', 'activarAutoMerge', 'etiquetasIssue', 'etiquetarPr', 'completarPr', 'integrarPorPeticion', 'prAbiertoDe', 'prsDeRama', 'pedirRevision', 'cmdPr', 'cmdPrVer', 'cmdPrAprobar', 'cmdPrMergear', 'estadoCi', 'estadoCiCommit',
+  'crearPr', 'marcarListo', 'activarAutoMerge', 'etiquetasIssue', 'etiquetarPr', 'completarPr', 'integrarPorPeticion', 'prAbiertoDe', 'prsDeRama', 'pedirRevision', 'comentarPeticion', 'cmdPr', 'cmdPrVer', 'cmdPrAprobar', 'cmdPrMergear', 'estadoCi', 'estadoCiCommit',
   // Tareas: lectura y escritura
   'leerIssue', 'leerComentarios', 'adjuntosDeIssue', 'issueEstado', 'existeIssue', 'comentarIssue', 'cerrarIssue', 'editarCuerpoIssue', 'hechosTareas',
   'cmdAsignarTarea', 'cmdDescartarTarea', 'cmdMisTareas', 'cmdMoverTarea', 'cmdCerrarTarea', 'cmdAmpliarTarea',

@@ -96,6 +96,10 @@ module.exports = function (g) {
     const r = await leerIssue(num);
     return r.ok ? true : (r.status === 404 ? false : null);
   }
+  // Comentario en la MR (no en la issue con el mismo numero): constancia de la validacion local.
+  async function comentarPeticion(iid, texto) {
+    return !!(await api(`projects/${pid()}/merge_requests/${iid}/notes`, { method: 'POST', body: { body: texto } })).ok;
+  }
   async function comentarIssue(num, texto) {
     if (!num || !texto) return false;
     return !!(await api(`${issuePath(num)}/notes`, { method: 'POST', body: { body: texto } })).ok;
@@ -264,5 +268,5 @@ module.exports = function (g) {
     console.log(`✅ #${num} ampliado con ${subs.length} subtarea(s) — ${r.body.html_url}`);
   }
 
-  return { leerIssue, etiquetasIssue, etiquetarPr, completarPr, leerComentarios, adjuntosDeIssue, issueEstado, existeIssue, comentarIssue, cerrarIssue, editarCuerpoIssue, hechosTareas, prsDeRama, prAbiertoDe, pedirRevision, publicarRelease, asegurarEtiquetaApp, cmdCerrarTarea, cmdMoverTarea, cmdAmpliarTarea };
+  return { leerIssue, etiquetasIssue, etiquetarPr, completarPr, leerComentarios, adjuntosDeIssue, issueEstado, existeIssue, comentarIssue, comentarPeticion, cerrarIssue, editarCuerpoIssue, hechosTareas, prsDeRama, prAbiertoDe, pedirRevision, publicarRelease, asegurarEtiquetaApp, cmdCerrarTarea, cmdMoverTarea, cmdAmpliarTarea };
 };

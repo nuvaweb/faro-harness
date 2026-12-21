@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+## 3.24.0 — 2026-12-21
+
+### Añadido
+
+- **Constancia de la validación local en cada MR/PR** (lib/constancia.js). `pr crear` y `pr listo` dejan en la
+  petición un comentario con lo que pasó en local antes de subir:
+  - el SHA validado y la fecha, y el alcance (qué apps y qué tests corrieron);
+  - una tabla con cada gate (typecheck, lint, tests, build...), su resultado y la línea de recuento de tests
+    (nunca otra salida libre: se tachan credenciales y se neutralizan @menciones y HTML);
+  - los avisos de la subida (CI o tests debilitados, cambio demasiado grande).
+
+  Si se subió con `--sin-validar` o el commit validado no es el subido, el comentario lo dice en vez de inventar.
+  Al subir commits nuevos a una petición ya abierta se deja una constancia nueva. GitLab comenta en la MR y
+  GitHub en el PR (`comentarPeticion`, nueva operación del contrato de forja). Se apaga con
+  `flujo.constancia_validacion: false`.
+- `pr crear` quita del cuerpo de la petición la línea `Claude-Session: https://claude.ai/code/...`: solo la abre
+  quien lanzó la sesión y para el resto del equipo es ruido. Lo que queda en la MR/PR son las pruebas y su resultado.
+
 ## 3.23.0 — 2026-12-21
 
 ### Añadido
