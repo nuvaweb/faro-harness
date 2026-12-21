@@ -334,6 +334,6 @@ function avisos(root, { schema } = {}) {
 }
 
 module.exports = {
-  TAG_DEFECTO, esMonorepo, leerConfig, workspace, parsePnpmWorkspace, descubrir, rasgos,
+  TAG_DEFECTO, esMonorepo, leerConfig, workspace, parsePnpmWorkspace, expandirGlob, descubrir, rasgos,
   apps, appDeRuta, appsAfectadas, tagDe, rasgosTexto, validarConfig, avisos,
 };

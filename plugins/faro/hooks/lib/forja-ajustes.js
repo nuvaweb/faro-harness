@@ -21,6 +21,9 @@ const GITHUB = [
     why: 'Las ramas integradas desaparecen solas y las peticiones apiladas se reapuntan a main.' },
   { key: 'allow_squash_merge', want: true, title: 'Permitir squash', where: 'Settings > General > Pull Requests > Allow squash merging',
     why: 'FARO integra con squash: el titulo de la peticion es el commit que entra en main y decide la version.' },
+  { key: 'can_approve_pull_request_reviews', want: true, title: 'Actions puede abrir PR (release)', where: 'Settings > Actions > General > Workflow permissions > Allow GitHub Actions to create and approve pull requests',
+    why: "Con Changesets, el CI abre solo el PR de release ('changeset version': sube versiones y escribe el CHANGELOG). Sin este permiso, ese paso falla. OJO: el mismo interruptor deja a Actions APROBAR PR; si la rama exige revisiones, exige tambien CODEOWNERS o usa un token de GitHub App para el release en vez de activarlo.",
+    cuando: (c) => c.changesets, api: 'workflow', optIn: '--permitir-pr-de-actions' },
 ];
 const GITLAB = [
   { key: 'only_allow_merge_if_pipeline_succeeds', want: true, title: 'Exigir pipeline en verde', where: 'Settings > Merge requests > Merge checks > Pipelines must succeed',
@@ -44,12 +47,15 @@ function comparar(forja, actual, ctx = {}) {
     const v = actual ? actual[r.key] : undefined;
     const unknown = v === undefined || v === null;
     const ok = !unknown && (r.acepta ? r.acepta.includes(v) : v === r.want);
-    return { key: r.key, title: r.title, where: r.where, why: r.why, actual: unknown ? null : v, want: r.want, ok, unknown };
+    const fila = { key: r.key, title: r.title, where: r.where, why: r.why, actual: unknown ? null : v, want: r.want, ok, unknown };
+    if (r.optIn && !(ctx.optIn || []).includes(r.optIn)) fila.optIn = r.optIn;   // amplia permisos: solo si se pide
+    return fila;
   });
 }
 
-/** Cuerpo del cambio por API con lo que falta (lo desconocido no se toca: el plan puede no tenerlo). */
-const cambiosDe = (filas) => Object.fromEntries(filas.filter((f) => !f.ok && !f.unknown).map((f) => [f.key, f.want]));
+/** Cuerpo del cambio por API con lo que falta (lo desconocido no se toca: el plan puede no tenerlo; lo que amplia
+ *  permisos, tampoco, salvo que se pida con su opcion). */
+const cambiosDe = (filas) => Object.fromEntries(filas.filter((f) => !f.ok && !f.unknown && !f.optIn).map((f) => [f.key, f.want]));
 
 /** Mensaje listo para el admin del repo: que activar, donde y por que. */
 function mensajeAdmin({ forja, repo, filas, url = null }) {
@@ -81,7 +87,8 @@ async function ejecutar(adaptador, { aplicar = false, ctx = {} } = {}) {
   const linea = (f) => `  ${f.ok ? '✅' : f.unknown ? '❔' : '✖'} ${f.title.padEnd(34)} ${f.unknown ? '(la forja no lo informa: plan o version)' : `${JSON.stringify(f.actual)}${f.ok ? '' : ` → ${JSON.stringify(f.want)}`}`}`;
   out.push(`Ajustes de ${forja} en ${repo}:`, ...filas.map(linea));
   const cambios = cambiosDe(filas);
-  if (!Object.keys(cambios).length) { out.push('', '✅ Todo como recomienda FARO.'); return { codigo: 0, lineas: out, filas }; }
+  for (const f of filas.filter((x) => !x.ok && !x.unknown && x.optIn)) out.push('', `ⓘ ${f.title}: no se aplica solo porque amplia permisos. ${f.why} Si lo quieres: harness.js forja ajustes --aplicar ${f.optIn}`);
+  if (!Object.keys(cambios).length) { out.push('', filas.some((x) => !x.ok && !x.unknown) ? '✅ El resto, como recomienda FARO.' : '✅ Todo como recomienda FARO.'); return { codigo: 0, lineas: out, filas }; }
   if (!aplicar) {
     out.push('', `Faltan ${Object.keys(cambios).length}. Aplicalos con: harness.js forja ajustes --aplicar (hace falta ${forja === 'gitlab' ? 'Maintainer' : 'admin'} del repo).`);
     return { codigo: 0, lineas: out, filas, mensaje: mensajeAdmin({ forja, repo, filas, url: adaptador.url }) };
@@ -110,10 +117,28 @@ async function ejecutar(adaptador, { aplicar = false, ctx = {} } = {}) {
 }
 
 /** Adaptadores sobre las APIs que ya usa el harness (mismo token). */
+// Los permisos de Actions viven en otro endpoint (actions/permissions/workflow): se leen y cambian aparte y se
+// mezclan con los del repo, para que el resto del flujo vea un solo objeto de ajustes.
+const CLAVES_WORKFLOW = new Set(GITHUB.filter((r) => r.api === 'workflow').map((r) => r.key));
 function adaptadorGithub({ ghApi, ghRepo }) {
   const R = ghRepo && ghRepo(); if (!R) return null;
   const p = `repos/${R.org}/${R.repo}`;
-  return { forja: 'github', repo: `${R.org}/${R.repo}`, url: `https://github.com/${R.org}/${R.repo}/settings`, leer: () => ghApi(p), cambiar: (body) => ghApi(p, { method: 'PATCH', body }) };
+  const pw = `${p}/actions/permissions/workflow`;
+  const leer = async () => {
+    const r = await ghApi(p);
+    if (!r || !r.ok || !r.body) return r;
+    let w = null; try { w = await ghApi(pw); } catch { w = null; }
+    return { ...r, body: { ...r.body, ...(w && w.ok && w.body ? w.body : {}) } };
+  };
+  const cambiar = async (body) => {
+    const repo = {}; const wf = {};
+    for (const [k, v] of Object.entries(body)) (CLAVES_WORKFLOW.has(k) ? wf : repo)[k] = v;
+    let r = { ok: true, status: 200, body: null };
+    if (Object.keys(repo).length) r = await ghApi(p, { method: 'PATCH', body: repo });
+    if (r.ok && Object.keys(wf).length) r = await ghApi(pw, { method: 'PUT', body: wf });
+    return r;
+  };
+  return { forja: 'github', repo: `${R.org}/${R.repo}`, url: `https://github.com/${R.org}/${R.repo}/settings`, leer, cambiar };
 }
 function adaptadorGitlab({ api, ruta, host = 'gitlab.com' }) {
   if (!api || !ruta) return null;

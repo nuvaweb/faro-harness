@@ -1,3 +1,4 @@
 .claude/worktrees/
 faro/.cache/
 bench/grafo/resultados/
+node_modules/

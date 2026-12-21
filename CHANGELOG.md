@@ -1,7 +1,5 @@
 # Changelog — plugin faro
 
-## [Unreleased]
-
 ## 3.26.0 — 2026-12-21
 
 ### Añadido

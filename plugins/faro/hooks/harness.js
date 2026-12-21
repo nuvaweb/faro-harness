@@ -2885,6 +2885,14 @@ function cmdValidate() {
     // MONOREPO (#129): apps sin declarar, declaradas inexistentes, sin CLAUDE.md propio, o una
     // declaracion que incumple el contrato. Avisa: el workspace evoluciona antes que faro/config.json.
     require('./lib/apps.js').avisos(ROOT, { schema: faroSchema() }).forEach((w) => flowWarns.push(`[monorepo] ${w}`));
+    // CHANGESETS: si el repo lo usa, los changesets de la rama se validan (errores = 'changeset version' fallaria) y
+    // se avisa de lo que Changesets no mira (paquete sin changeset, tipo por debajo de los commits, version a mano).
+    try {
+      const _csCli = require('./lib/changesets-cli.js');
+      const _cs = _csCli.revisarRama(ctxChangesets());
+      if (_cs) { _cs.errores.forEach((e) => errs.push(`[changeset] ${e}`)); _cs.avisos.forEach((w) => flowWarns.push(`[changeset] ${w}`)); }
+      else { const _sug = _csCli.sugerencia(ROOT); if (_sug) flowWarns.push(`[changeset] ⓘ ${_sug}`); }
+    } catch { /* el aviso es opcional */ }
     require('./lib/tdd.js').validarConfig(ROOT, { schema: faroSchema() }).forEach((w) => flowWarns.push(`[tdd] ${w}`));
     // TESTS POR DOMINIO (#178): config mal formada, codigo sin dominio y dominios cuyo test depende de otro.
     try { const D = require('./lib/dominios.js'); [...D.validarConfig(ROOT), ...D.avisosCobertura(ROOT)].forEach((w) => flowWarns.push(`[tests] ${w}`)); } catch { /* el aviso es opcional */ }
@@ -4267,7 +4275,7 @@ async function cmdForjaAjustes() {
   const f = forgeInfo(); const m = forjaMod();
   const ad = f.forge === 'github' && m ? FA.adaptadorGithub(m) : f.forge === 'gitlab' && m ? FA.adaptadorGitlab({ api: m.api, ruta: f.path, host: f.host }) : null;
   if (!ad) { SIN_FORJA('forja ajustes'); return 1; }
-  const ctx = { tieneCi: fs.existsSync(path.join(ROOT, '.gitlab-ci.yml')) };
+  const ctx = { tieneCi: fs.existsSync(path.join(ROOT, '.gitlab-ci.yml')), changesets: require('./lib/changesets.js').activo(ROOT), optIn: process.argv.filter((x) => x === '--permitir-pr-de-actions') };
   const r = await FA.ejecutar(ad, { aplicar: process.argv.includes('--aplicar'), ctx });
   console.log(r.lineas.join('\n'));
   if (r.mensaje && !process.argv.includes('--aplicar')) console.log(`\nSi no eres admin, este es el mensaje para quien lo sea:\n\n${r.mensaje}`);
@@ -4289,10 +4297,21 @@ function validarAntesDelCi(no, a) {
   if (v.status !== 0) { console.log(`${no}: la validacion local falla. Arreglalo en local (gratis) y repite; en el CI costaria un pipeline.`); process.exit(1); }
 }
 
+// Contexto de lib/changesets-cli.js (validate, avisos de subida y el comando changeset).
+function ctxChangesets() {
+  let forja = null; try { forja = forgeInfo().forge || null; } catch { forja = null; }
+  return { root: ROOT, git, ramaPrincipal: RAMA_PRINCIPAL, forja };
+}
+
 // Avisos antes de subir (lib/subida.js), NUNCA bloquean: CI debilitado por el agente («CI gaming»: '|| true',
-// allow_failure, tests saltados o borrados, umbrales bajados, pasos quitados) y peticion demasiado grande.
+// allow_failure, tests saltados o borrados, umbrales bajados, pasos quitados), peticion demasiado grande y changesets.
 function avisosDeSubida(base) {
   const lineas = [];
+  // Changesets: la peticion avisa (y la constancia lo deja escrito) si falta el changeset o lleva errores.
+  try {
+    const cs = require('./lib/changesets-cli.js').revisarRama(ctxChangesets());
+    if (cs) for (const x of [...cs.errores, ...cs.avisos]) { console.log(`⚠ [changeset] ${x}`); lineas.push(`Changeset: ${x}`); }
+  } catch { /* opcional */ }
   try {
     const S = subidaMod(); const rango = `origin/${base}...HEAD`;
     const borrados = git('diff', '--name-only', '--diff-filter=D', rango).split(/\r?\n/).filter(Boolean);
@@ -5721,6 +5740,8 @@ else if (cmd === 'sincronizar' || cmd === 'sync-local') { const mod = path.join(
 else if (cmd === 'rama' || cmd === 'branch') cmdRama();
 else if ((cmd === 'forge' || cmd === 'forja') && process.argv[3] === 'ajustes') cmdForjaAjustes().then((c) => { process.exitCode = c; }, () => { process.exitCode = 1; });
 else if (cmd === 'forge' || cmd === 'forja') FORGE.cmdForge(git);
+// changeset [status|add|init]: versiones con Changesets (estandar de la industria), validadas por FARO.
+else if (cmd === 'changeset' || cmd === 'changesets') process.exitCode = require('./lib/changesets-cli.js').cli(process.argv.slice(3), ctxChangesets());
 else if (cmd === 'atomico' || cmd === 'atomicidad') cmdAtomico();
 else if (cmd === 'codigo' || cmd === 'salud') cmdCodigo();
 // contrato: ¿lo que el codigo EXPONE sigue siendo lo que el documento dice que expone? Avisa, no
